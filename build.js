@@ -42,6 +42,5 @@ fs.mkdirSync(DIST, { recursive: true });
 for (const f of ['sw.js', 'manifest.webmanifest']) fs.copyFileSync(path.join(PUB, f), path.join(DIST, f));
 for (const f of fs.readdirSync(path.join(PUB, 'pwa'))) fs.copyFileSync(path.join(PUB, 'pwa', f), path.join(DIST, f));
 fs.writeFileSync(path.join(DIST, 'BBL_Energy.html'), html);
-if (apiOrigin) fs.writeFileSync(path.join(DIST, 'index.html'), html); // site statique (Render Static Site, etc.) : page d'accueil
-else { try { fs.unlinkSync(path.join(DIST, 'index.html')); } catch (e) { } }
+fs.writeFileSync(path.join(DIST, 'index.html'), html); // site statique (Render Static Site) : page d'accueil
 console.log(path.relative(path.join(__dirname, '..'), path.join(DIST, 'BBL_Energy.html')).replace(/\\/g, '/') + ' généré (' + Math.round(html.length / 1024) + ' Ko, moteur v' + version + ', configuration ' + (CFG.file ? path.relative(path.join(__dirname, '..'), CFG.file) : 'par défaut') + ')');

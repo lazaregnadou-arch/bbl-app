@@ -1,15 +1,25 @@
-# BBL Energy — interface (frontend), site statique Render (gratuit). L'API est dans le dépôt bbl-energy-backend.
-# Domaine : Render › site › Settings › Custom Domains › app.mondomaine.ci (l'API sur api.mondomaine.ci : même domaine obligatoire).
+# BBL Energy — interface (frontend), site statique Render (gratuit). L'API est dans le dépôt bbl-backend.
+#
+# SANS NOM DE DOMAINE (configuration ci-dessous) : le site statique RELAIE /api/* vers le service backend.
+#   Le navigateur ne voit qu'une adresse (https://bbl-app.onrender.com) : cookie de connexion accepté partout (iPhone compris),
+#   pas de CORS. BBL_API_URL reste « api/ ». ⚠ Remplacer BACKEND par l'adresse réelle du service backend (Render › bbl-api).
+#
+# AVEC UN DOMAINE plus tard (app.mondomaine.ci / api.mondomaine.ci) : supprimer « routes », mettre
+#   BBL_API_URL=https://api.mondomaine.ci/api/ et, côté backend, FRONTEND_ORIGIN=https://app.mondomaine.ci.
 services:
   - type: web
-    name: bbl-energy-app
+    name: bbl-app
     runtime: static
     branch: main
     buildCommand: npm run build          # aucune dépendance à installer
     staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://BACKEND.onrender.com/api/*
     envVars:
       - key: BBL_API_URL
-        sync: false                       # adresse de l'API, ex. https://api.bbl.ci/api/ (lue pendant la construction)
+        value: api/
       - key: BBL_APP_TITLE
         value: BBL Energy — Application commerciale
       - key: BBL_SYNC_SECONDS
@@ -17,6 +27,9 @@ services:
       - key: BBL_GPS_TIMEOUT_SECONDS
         value: "30"
     headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
       - path: /*
         name: X-Frame-Options
         value: DENY

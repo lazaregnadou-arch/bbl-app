@@ -23,8 +23,8 @@ test('API hébergée à part : index.html, CSP limitée à l’API, empreinte du
     for (const f of ['sw.js', 'manifest.webmanifest', 'icon-192.png']) assert.ok(fs.existsSync(path.join(out, f)), f);
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
-test('même site (api/) : pas de CSP dans la page (posée par le serveur), pas d’index.html', () => {
+test('même adresse (api/, relais Render /api/* → backend) : index.html, CSP posée par l’hébergeur (render.yaml)', () => {
   const { out, html } = build('BBL_PAGE_SIZE=7\n');
-  try { assert.match(html, /"apiUrl":"api\/"/); assert.match(html, /"pageSize":7/); assert.ok(!/http-equiv="Content-Security-Policy"/.test(html)); assert.ok(!fs.existsSync(path.join(out, 'index.html'))); }
+  try { assert.match(html, /"apiUrl":"api\/"/); assert.match(html, /"pageSize":7/); assert.ok(!/http-equiv="Content-Security-Policy"/.test(html)); assert.ok(fs.existsSync(path.join(out, 'index.html'))); }
   finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
