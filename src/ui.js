@@ -1157,7 +1157,7 @@ var A = {
   vpdv: function (x) { UI.visit.pdv = x; UI.visit.step = 1; },
   vgps: function () { UI.visit.gps = null; captureVisitGPS(); },
   vcancel: function () { if (UI.visit && UI.visit.started) toast('Visite quittée sans fin : elle apparaîtra comme « visite non terminée » (fin manquante).'); UI.visit = null; },
-  vnext: function () { var V = UI.visit; if (V.step === 4) { keepNeeds(); var er = visitVisCheck(V); if (er) return toast(er); } if (V.step === 5) V.pay = val('v_pay') || V.pay; V.step++; window.scrollTo(0, 0); },
+  vnext: function () { var V = UI.visit; if (V.step === 4) { keepNeeds(); var er = visitVisCheck(V); if (er) { var dc = V.vis.deployed === 'oui' && document.getElementById('v-dep-card'); if (dc) { dc.scrollIntoView({ behavior: 'smooth', block: 'center' }); dc.classList.add('flash'); setTimeout(function () { dc.classList.remove('flash'); }, 2500); } return toast(er); } } if (V.step === 5) V.pay = val('v_pay') || V.pay; V.step++; window.scrollTo(0, 0); },
   vfar: function () { var p = pdv(UI.visit.pdv); UI.visit.gps = p.lat != null ? { lat: p.lat + 0.004, lng: p.lng, acc: ri(15, 40), demo: true } : { acc: ri(15, 40), dist: ri(300, 600), demo: true }; },
   vfakephoto: function () { UI.visit.photo = fakePhoto(pdv(UI.visit.pdv).name); UI.visit.photoHash = 'demo' + Math.random().toString(36).slice(2); if (!UI.visit.gps || UI.visit.gps.err) UI.visit.gps = { acc: ri(4, 22), dist: ri(3, 45), demo: true }; },
   vavail: function (x) { var v = UI.visit.avail; v[x] = !v[x] ? 'present' : v[x] === 'present' ? 'absent' : undefined; if (!v[x]) delete v[x]; },
