@@ -124,8 +124,29 @@ function unreadAll() { return S ? notifKeysOf({ role: ME.role, ref: ME.ref }).re
 function systemNotify(n) { try { if ('Notification' in window && Notification.permission === 'granted' && document.hidden) new Notification('BBL Energy', { body: n + ' nouvelle(s) notification(s)' }); } catch (e) { } }
 /* file d'attente hors connexion (visites et créations de PDV) */
 function obKey() { return 'bbl_outbox_' + (ME ? ME.login : 'x'); }
-function loadOutbox() { try { SV.outbox = JSON.parse(localStorage.getItem(obKey()) || '[]'); SV.failed = JSON.parse(localStorage.getItem(obKey() + '_ko') || '[]'); } catch (e) { SV.outbox = []; } }
-function saveOutbox() { try { localStorage.setItem(obKey(), JSON.stringify(SV.outbox)); localStorage.setItem(obKey() + '_ko', JSON.stringify(SV.failed)); } catch (e) { toast('Mémoire du téléphone pleine : synchronisez dès que possible.'); } }
+/* File d'attente hors connexion (visites avec photos) : rangée dans IndexedDB, qui dispose de centaines de Mo, au lieu de
+   localStorage (≈ 5 Mo, plein après une vingtaine de photos). Une ancienne file en localStorage est reprise puis effacée. */
+var IDB = null;
+function idb() {
+  if (IDB) return IDB;
+  IDB = new Promise(function (ok, ko) { try { var r = indexedDB.open('bbl', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); }; r.onsuccess = function () { ok(r.result); }; r.onerror = function () { ko(r.error); }; } catch (e) { ko(e); } });
+  return IDB;
+}
+function idbDo(mode, fn) { return idb().then(function (d) { return new Promise(function (ok, ko) { var t = d.transaction('kv', mode), s = t.objectStore('kv'), q = fn(s); t.oncomplete = function () { ok(q && q.result); }; t.onerror = t.onabort = function () { ko(t.error); }; }); }); }
+async function loadOutbox() {
+  var k = obKey(), ls = [], ko = [];
+  try { ls = JSON.parse(localStorage.getItem(k) || '[]'); ko = JSON.parse(localStorage.getItem(k + '_ko') || '[]'); } catch (e) { }
+  SV.outbox = ls; SV.failed = ko;
+  try { var v = await idbDo('readonly', function (s) { return s.get(k); });
+    if (v) { var seen = {}; SV.outbox = (v.outbox || []).concat(ls).filter(function (q) { if (seen[q.id]) return false; seen[q.id] = 1; return true; }); SV.failed = (v.failed || []).concat(ko); }
+    SV.idbOk = true; if (ls.length || ko.length) await saveOutbox(); else { localStorage.removeItem(k); localStorage.removeItem(k + '_ko'); }
+  } catch (e) { SV.idbOk = false; }
+}
+async function saveOutbox() {
+  var k = obKey(), data = { outbox: SV.outbox, failed: SV.failed };
+  if (SV.idbOk !== false) { try { await idbDo('readwrite', function (s) { return s.put(data, k); }); localStorage.removeItem(k); localStorage.removeItem(k + '_ko'); return; } catch (e) { SV.idbOk = false; } }
+  try { localStorage.setItem(k, JSON.stringify(SV.outbox)); localStorage.setItem(k + '_ko', JSON.stringify(SV.failed)); } catch (e) { toast('Mémoire du téléphone pleine : synchronisez dès que possible.'); }
+}
 function queueOffline(cmd, payload) { payload.offline = true; payload.ts = payload.ts || Date.now(); payload.opId = payload.opId || 'OP-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); SV.outbox.push({ id: ref('Q'), cmd: cmd, payload: payload, ts: Date.now() }); saveOutbox(); renderTop(); }
 async function flushOutbox() {
   if (!SV.outbox.length || SV.flushing) return; SV.flushing = true;
@@ -175,15 +196,32 @@ var dcsv = function (ts) { return ts ? new Date(ts).toLocaleString('fr-FR') : ''
 
 /* ---------- Photo et GPS réels ---------- */
 var hash = function (s) { var h = 0; for (var i = 0; i < s.length; i += 97) h = (h * 31 + s.charCodeAt(i)) | 0; return h.toString(16) + s.length; };
+/* Photo de l'appareil (souvent 5 à 12 Mo) : lue directement depuis le fichier, sans copie texte en mémoire, puis réduite
+   à PHOTO_MAX px (≈ 60 à 120 Ko). Certains téléphones ne donnent pas de type au fichier : seul un type non-image est refusé. */
+var PHOTO_MAX = 900;
 function readPhoto(file, label, cb) {
-  if (!file || !/^image\//.test(file.type)) { toast('Fichier non reconnu comme photo.'); return; }
-  var fr = new FileReader(); fr.onerror = function () { toast('Lecture de la photo impossible.'); };
-  fr.onload = function () { var h = hash(fr.result); var img = new Image(); img.onerror = function () { toast('Photo illisible.'); };
-    img.onload = function () { var ph = visualHash(img); var w = Math.min(1000, img.width), hh = Math.round(img.height * w / img.width); var c = document.createElement('canvas'); c.width = w; c.height = hh; var x = c.getContext('2d');
-      x.drawImage(img, 0, 0, w, hh); x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, hh - 40, w, 40); x.fillStyle = '#E59A12'; x.font = 'bold 18px sans-serif';
-      x.fillText(label + ' · ' + new Date().toLocaleString('fr-FR'), 12, hh - 14); cb(c.toDataURL('image/jpeg', .72), h, ph); }; img.src = fr.result; };
-  fr.readAsDataURL(file);
+  if (!file) return;
+  if (file.type && !/^image\//.test(file.type)) { toast('Fichier non reconnu comme photo.'); return; }
+  toast('Traitement de la photo…');
+  // empreinte du fichier d'origine : taille + échantillons du début et de la fin (sans lire tout le fichier)
+  var head = file.slice(0, 65536), tail = file.slice(Math.max(0, file.size - 65536));
+  Promise.all([blobText(head), blobText(tail)]).then(function (p) { return hash(p[0] + p[1]) + '-' + file.size; }).catch(function () { return 'f' + file.size + '-' + file.lastModified; }).then(function (h) {
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onerror = function () { URL.revokeObjectURL(url); toast(/heic|heif/i.test(file.type + file.name) ? 'Format HEIC non lu : dans Réglages › Appareil photo › Formats, choisissez « Le plus compatible ».' : 'Photo illisible : reprenez la photo.'); };
+    img.onload = function () {
+      try { var ph = visualHash(img), r = Math.min(1, PHOTO_MAX / Math.max(img.width, img.height)), w = Math.round(img.width * r), hh = Math.round(img.height * r);
+        var c = document.createElement('canvas'); c.width = w; c.height = hh; var x = c.getContext('2d');
+        x.drawImage(img, 0, 0, w, hh); x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, hh - 40, w, 40); x.fillStyle = '#E59A12'; x.font = 'bold 18px sans-serif';
+        x.fillText(label + ' · ' + new Date().toLocaleString('fr-FR'), 12, hh - 14);
+        var d = c.toDataURL('image/jpeg', .65); c.width = c.height = 0; URL.revokeObjectURL(url); cb(d, h, ph);
+      } catch (e) { URL.revokeObjectURL(url); toast('Photo trop lourde pour ce téléphone : fermez les autres applications et reprenez la photo.'); }
+    };
+    img.src = url;
+  });
 }
+/* fichier choisi puis champ vidé : reprendre la même photo redéclenche le traitement */
+function takeFile(el) { var f = el.files[0]; try { el.value = ""; } catch (e) { } return f; }
+function blobText(b) { return new Promise(function (ok, ko) { var fr = new FileReader(); fr.onload = function () { ok(fr.result); }; fr.onerror = ko; fr.readAsBinaryString(b); }); }
 /* empreinte visuelle 64 bits (« dHash ») calculée sur le téléphone, avant l'horodatage : deux photos de la même façade donnent des empreintes proches */
 function visualHash(img) { try { var c = document.createElement('canvas'); c.width = 9; c.height = 8; var x = c.getContext('2d'); x.drawImage(img, 0, 0, 9, 8); var d = x.getImageData(0, 0, 9, 8).data; var bits = '';
   for (var y = 0; y < 8; y++) for (var i = 0; i < 8; i++) { var a = (y * 9 + i) * 4, b = a + 4; bits += (d[a] * .299 + d[a + 1] * .587 + d[a + 2] * .114) > (d[b] * .299 + d[b + 1] * .587 + d[b + 2] * .114) ? '1' : '0'; }
@@ -977,7 +1015,7 @@ function renderLoadError(er) {
   $('#le_out').onclick = function () { A.logout(); };
 }
 async function afterLogin() {
-  $('#topbar').classList.remove('hide'); loadOutbox();
+  $('#topbar').classList.remove('hide'); await loadOutbox();
   if (!SV.timer) SV.timer = setInterval(pull, CONFIG.syncSeconds * 1000); // synchronisation automatique, quel que soit le mode de connexion
   if (ME.mustChange) { await loadState(); render(); return sheet(pwSheet(true)); }
   await loadState(); render(); flushOutbox();
@@ -1194,15 +1232,15 @@ document.addEventListener('click', async function (e) {
 document.addEventListener('change', function (e) {
   var el = e.target, k = el.dataset && el.dataset.ch; if (!k) return;
   if (k === 'sprice') { var v = num(el.id); if (v > 0) UI.sell.price[el.dataset.x] = v; }
-  if (k === 'vdepphoto' && el.files[0]) { readPhoto(el.files[0], 'Support installé · ' + pdv(UI.visit.pdv).name, function (d, h) { UI.visit.depPhoto = d; UI.visit.depHash = h; render(); }); return; }
+  if (k === 'vdepphoto' && el.files[0]) { readPhoto(takeFile(el), 'Support installé · ' + pdv(UI.visit.pdv).name, function (d, h) { UI.visit.depPhoto = d; UI.visit.depHash = h; render(); }); return; }
   if (k === 'vmf') { UI.vmf = UI.vmf || {}; UI.vmf[el.dataset.x] = el.value; }
   if (k === 'gf') { UI.gf = UI.gf || {}; UI.gf[el.dataset.x] = el.value; }
   if (k === 'accedrole') { UI.accEdit.role = el.value; renderSheet(); return; }
   if (k === 'hf') UI.hf = el.value; if (k === 'hdate') { UI.hfrom = val('h_from'); UI.hto = val('h_to'); }
   if (k === 'rptf') { UI.rptf = UI.rptf || {}; UI.rptf[el.dataset.x] = el.value; }
-  if (k === 'vphoto' && el.files[0]) { readPhoto(el.files[0], pdv(UI.visit.pdv).name, function (d, h, ph) { UI.visit.photo = d; UI.visit.photoHash = h; UI.visit.phash = ph; render(); }); return; }
-  if (k === 'vidphoto' && el.files[0]) { keepIdent(); readPhoto(el.files[0], 'Nouveau point de vente', function (d, h, ph) { var V = UI.visit; V.photo = d; V.photoHash = h; V.phash = ph; V.match = null; render(); }); return; }
-  if (k === 'dfphoto' && el.files[0]) { keepDf(); readPhoto(el.files[0], 'Défectueux · ' + locName(UI.defLoc), function (d, h) { UI.dfp.photo = d; UI.dfp.hash = h; sheet(defDeclareSheet); }); return; }
+  if (k === 'vphoto' && el.files[0]) { readPhoto(takeFile(el), pdv(UI.visit.pdv).name, function (d, h, ph) { if (!UI.visit) return; UI.visit.photo = d; UI.visit.photoHash = h; UI.visit.phash = ph; render(); }); return; }
+  if (k === 'vidphoto' && el.files[0]) { keepIdent(); readPhoto(takeFile(el), 'Nouveau point de vente', function (d, h, ph) { var V = UI.visit; if (!V) return; V.photo = d; V.photoHash = h; V.phash = ph; V.match = null; render(); }); return; }
+  if (k === 'dfphoto' && el.files[0]) { keepDf(); readPhoto(takeFile(el), 'Défectueux · ' + locName(UI.defLoc), function (d, h) { UI.dfp.photo = d; UI.dfp.hash = h; sheet(defDeclareSheet); }); return; }
   if (k === 'mvsel') { UI.sel = UI.sel || {}; UI.sel[el.dataset.x] = el.checked; }
   if (k === 'rqkind') { UI.rq.kind = el.value; renderSheet(); return; }
   if (k === 'dff') { UI.dff[el.dataset.x] = el.dataset.x === 'per' ? +el.value : el.value; }
@@ -1229,7 +1267,7 @@ document.addEventListener('input', function (e) { var k = e.target.dataset && e.
     catch (e) { var oc = offlineCopy(); if (oc) { MODE = 'server'; offlineBoot = oc.me; } } }
   if (MODE === 'server' && 'serviceWorker' in navigator && window.isSecureContext) { try { navigator.serviceWorker.register('sw.js'); } catch (e) { } }
   if (offlineBoot) { // ouverture sans réseau : dernière copie des données de CET utilisateur, opérations terrain mises en file d'attente
-    document.body.classList.add('srv'); ME = offlineBoot; SV.online = false; loadOutbox(); var c = JSON.parse(localStorage.getItem('bbl_cache_' + ME.login));
+    document.body.classList.add('srv'); ME = offlineBoot; SV.online = false; await loadOutbox(); var c = JSON.parse(localStorage.getItem('bbl_cache_' + ME.login));
     bindState(c.state); SV.v = c.v; SV.idx = c.idx || null; SV.scope = c.scope || ''; SV.lim = c.lim || {}; S.role = ME.role; S.session = { com: ME.role === 'commercial' ? ME.ref : null, org: ME.role === 'distributeur' ? ME.ref : null, partner: ME.role === 'partenaire' ? ME.ref : null, pdv: ME.role === 'pdv' ? ME.ref : null, cdi: ME.role === 'cdi' ? ME.ref : null };
     render(); toast('Hors connexion : données du ' + dt(c.ts) + '. Les visites seront envoyées au retour du réseau.');
     var retry = setInterval(async function () { try { var me = await api('me'); if (me && me.user) { clearInterval(retry); ME = me.user; await afterLogin(); } else if (me) { clearInterval(retry); ME = null; renderLogin(); } } catch (e) { } }, CONFIG.retrySeconds * 1000);
