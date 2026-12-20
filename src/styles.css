@@ -277,3 +277,14 @@ body.menu-open .leaflet-control-container{visibility:hidden}
 }
 @media (min-width:1200px){.app{max-width:none}.nav{max-width:none}}
 @media print{.demo,.nav,.tabs,.btn,#menu,#menu-ov,.burger,.pager{display:none!important}tr.pg-off{display:table-row!important}.it.pg-off{display:flex!important}.app{box-shadow:none;max-width:none;margin:0!important}body{background:#fff}}
+
+/* appareil photo intégré (camera.js) */
+body.cam-open{overflow:hidden}
+#cam-ov{position:fixed;inset:0;z-index:9999;background:#000;display:flex;flex-direction:column}
+#cam-ov video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+#cam-ov .cam-msg{position:absolute;top:45%;left:0;right:0;text-align:center;color:#fff;font-size:15px}
+#cam-ov .cam-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px calc(16px + env(safe-area-inset-bottom));background:#111}
+#cam-ov .cam-x,#cam-ov .cam-alt{background:none;border:0;color:#fff;font-size:14px;padding:10px 6px;min-width:96px;cursor:pointer}
+#cam-ov .cam-alt{color:#cfd8d2;font-size:12.5px;text-align:right}
+#cam-ov .cam-shot{width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:var(--gold,#E59A12);cursor:pointer;flex:none}
+#cam-ov .cam-shot:disabled{opacity:.4}
