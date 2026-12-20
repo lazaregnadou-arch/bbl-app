@@ -295,3 +295,7 @@ body.cam-open{overflow:hidden}
 
 /* bloc à compléter mis en évidence (visite, étape Visibilité) */
 .card.flash{box-shadow:0 0 0 3px var(--gold);transition:box-shadow .3s}
+
+/* bandeau « Nouvelle version » (maj.js) */
+#maj-bar{position:fixed;left:50%;transform:translateX(-50%);top:10px;z-index:120;display:flex;align-items:center;gap:12px;background:var(--green);color:#fff;padding:10px 12px 10px 16px;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.25);font-size:14px;max-width:94%}
+#maj-bar button{flex:none;border:0;border-radius:10px;padding:9px 14px;background:var(--gold);color:var(--green);font-weight:700;cursor:pointer}
