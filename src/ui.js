@@ -62,6 +62,20 @@ async function run(cmd, payload, opts) {
 }
 function setBusy(b) { SV.busy = b; document.body.classList.toggle('busy', b); }
 
+/* ---------- copie hors connexion ----------
+   Les données d'un compte ne restent sur l'appareil que le temps d'une session (OFFLINE_MAX_H) : effacées à la déconnexion,
+   à l'expiration de la session et au démarrage sans session. Les opérations terrain non envoyées (file d'attente) sont gardées. */
+var OFFLINE_MAX_H = 12;
+function purgeCache() {
+  try { for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && (k.indexOf('bbl_cache_') === 0 || k === 'bbl_last_me')) localStorage.removeItem(k); } } catch (e) { }
+}
+function offlineCopy() { // dernière copie de l'utilisateur, seulement si elle a moins de OFFLINE_MAX_H heures
+  try { var lm = JSON.parse(localStorage.getItem('bbl_last_me') || 'null'), c = lm && JSON.parse(localStorage.getItem('bbl_cache_' + lm.login) || 'null');
+    if (c && c.ts && Date.now() - c.ts < OFFLINE_MAX_H * 3600e3) return { me: lm, c: c };
+  } catch (e) { }
+  purgeCache(); return null;
+}
+
 /* ---------- API serveur ---------- */
 var API = CONFIG.apiUrl; // chemin de l'API (frontend/.env : BBL_API_URL)
 async function api(path, body, method) {
@@ -69,7 +83,7 @@ async function api(path, body, method) {
   try { r = await fetch(API + path, { method: method || (body ? 'POST' : 'GET'), headers: body ? { 'Content-Type': 'application/json', 'X-BBL': '1' } : { 'X-BBL': '1' }, body: body ? JSON.stringify(body) : undefined, credentials: 'include', cache: 'no-store' }); }
   catch (e) { SV.online = false; renderTop(); var er = new Error('Serveur injoignable : vérifiez la connexion réseau. Aucune donnée n’a été modifiée.'); er.offline = true; throw er; }
   if (!SV.online) { SV.online = true; renderTop(); }
-  if (r.status === 401 && path !== 'login') { ME = null; renderLogin('Session expirée : reconnectez-vous.'); var ea = new Error('Session expirée'); ea.auth = true; throw ea; }
+  if (r.status === 401 && path !== 'login') { ME = null; purgeCache(); renderLogin('Session expirée : reconnectez-vous.'); var ea = new Error('Session expirée'); ea.auth = true; throw ea; }
   if (r.status === 204) return null;
   var j = await r.json().catch(function () { return null; });
   if (!r.ok) throw new Error((j && j.error) || ('Erreur serveur (' + r.status + ')'));
@@ -606,7 +620,7 @@ function parBackup() {
     '<div class="card"><b class="small">Démonstration</b><button class="btn red mt8" data-a="reset">Réinitialiser les données de démonstration</button></div>';
   var B = UI.bak;
   if (!B) { loadAdmin('bak'); return '<div class="card small muted">Chargement…</div>'; }
-  return '<div class="card"><b class="small">Sauvegardes du serveur</b><div class="xs muted mt8">Base : ' + esc(B.db) + ' · version des données ' + B.v + ' · ' + B.commands + ' opérations journalisées · sauvegarde automatique toutes les ' + B.autoHours + ' h (conservées : ' + B.keep + ').</div>' +
+  return '<div class="card"><b class="small">Sauvegardes du serveur</b><div class="xs muted mt8">Version des données ' + B.v + ' · ' + B.commands + ' opérations journalisées · sauvegarde automatique toutes les ' + B.autoHours + ' h (conservées : ' + B.keep + ').</div>' +
     '<a class="btn mt8" href="' + API + 'admin/backup" download>Télécharger une sauvegarde des données (JSON)</a>' +
     '<a class="btn line mt8" href="' + API + 'admin/backup-db" download>Télécharger la copie intégrale de la base (photos, rapports et comptes compris)</a>' +
     '<div class="xs muted mt8">Copies intégrales quotidiennes sur le serveur : ' + esc((B.dbBackups || []).slice(0, 3).join(', ') || 'aucune') + '</div>' +
@@ -1153,7 +1167,7 @@ var A = {
   pwform: function () { sheet(pwSheet(false)); },
   pwgo: async function () { var n = $('#pw_n').value, c = $('#pw_c').value; if (n.length < 10) return toast('10 caractères minimum'); if (n !== c) return toast('La confirmation ne correspond pas');
     try { await api('password', { old: $('#pw_o').value, password: n }); ME.mustChange = false; closeSheet(); toast('Mot de passe modifié'); } catch (e) { toast(e.message); } },
-  logout: async function () { try { await api('logout', {}); } catch (e) { } try { if (ME) { localStorage.removeItem('bbl_cache_' + ME.login); localStorage.removeItem('bbl_last_me'); } } catch (e) { } ME = null; S = null; closeSheet(); renderLogin(); },
+  logout: async function () { try { await api('logout', {}); } catch (e) { } purgeCache(); ME = null; S = null; closeSheet(); renderLogin(); },
   accnew: async function () { var f = keepAccF(); var role = f.role; var ref = f.ac_ref || (PERSO_FICHE[role] || role === 'distributeur' || role === 'partenaire' ? 'new' : '');
     var fiche = { name: role === 'distributeur' || role === 'partenaire' ? f.ac_fn : f.ac_d, city: f.ac_city, zone: f.ac_zone, phone: f.ac_tel, pf: f.ac_pf, com: f.ac_com, gest: f.ac_gest, partner: f.ac_pt };
     try { var r = await api('admin/users', { action: 'create', login: f.ac_l, display: f.ac_d, role: role, ref: ref, fiche: fiche }); UI.acc = r.users; UI.accF = { role: role, ref: 'new' }; if (r.state) applyServer(r);
@@ -1212,7 +1226,7 @@ document.addEventListener('input', function (e) { var k = e.target.dataset && e.
 (async function boot() {
   var offlineBoot = false;
   if (/^https?:/.test(location.protocol)) { try { var r = await fetch(API + 'health', { cache: 'no-store' }); var hj = r.ok ? await r.json() : {}; if (hj.app === 'bbl') { MODE = 'server'; SV.env = hj.env; SV.storage = hj.storage; if (hj.engine && CONFIG.engine && hj.engine !== CONFIG.engine) setTimeout(function () { toast('⚠ Version de l’interface différente de celle du serveur : rechargez la page ; si le message persiste, prévenez l’administrateur (moteur à mettre à jour).'); }, 1500); if (hj.env === 'recette') document.title = 'RECETTE — ' + document.title; } }
-    catch (e) { try { var lm = JSON.parse(localStorage.getItem('bbl_last_me') || 'null'); if (lm && localStorage.getItem('bbl_cache_' + lm.login)) { MODE = 'server'; offlineBoot = lm; } } catch (x) { } } }
+    catch (e) { var oc = offlineCopy(); if (oc) { MODE = 'server'; offlineBoot = oc.me; } } }
   if (MODE === 'server' && 'serviceWorker' in navigator && window.isSecureContext) { try { navigator.serviceWorker.register('sw.js'); } catch (e) { } }
   if (offlineBoot) { // ouverture sans réseau : dernière copie des données de CET utilisateur, opérations terrain mises en file d'attente
     document.body.classList.add('srv'); ME = offlineBoot; SV.online = false; loadOutbox(); var c = JSON.parse(localStorage.getItem('bbl_cache_' + ME.login));
@@ -1224,7 +1238,7 @@ document.addEventListener('input', function (e) { var k = e.target.dataset && e.
   if (MODE === 'server') {
     document.body.classList.add('srv');
     try { var me = await api('me'); ME = me.user; } catch (e) { ME = null; }
-    if (!ME) return renderLogin();
+    if (!ME) { purgeCache(); return renderLogin(); }
     await openSpace('réouverture de session'); // une erreur de chargement n'affiche plus une page vide ni le formulaire de connexion
   } else { loadLocal(); saveLocal(); render(); }
 })();
