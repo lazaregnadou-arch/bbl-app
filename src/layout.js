@@ -46,7 +46,8 @@ document.addEventListener('click', function (e) {
 function buildMenu(view) {
   var nav = mainNav(view), menu = document.getElementById('menu');
   document.body.classList.toggle('has-menu', !!nav);
-  if (!nav) { if (menu) menu.innerHTML = ''; return; }
+  // écran sans navigation (visite en cours…) : menu vidé ET mémoire effacée, sinon il ne se redessine pas au retour
+  if (!nav) { if (menu) { menu.innerHTML = ''; menu.__html = null; } return; }
   nav.classList.add('nav-src');
   if (!menu) { menu = document.createElement('aside'); menu.id = 'menu'; menu.setAttribute('aria-label', 'Menu principal'); document.body.appendChild(menu); }
   var btns = {}, order = [];
