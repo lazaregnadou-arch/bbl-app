@@ -1,0 +1,34 @@
+# BBL Energy — interface (frontend), site statique Render (gratuit). L'API est dans le dépôt bbl-energy-backend.
+# Domaine : Render › site › Settings › Custom Domains › app.mondomaine.ci (l'API sur api.mondomaine.ci : même domaine obligatoire).
+services:
+  - type: web
+    name: bbl-energy-app
+    runtime: static
+    branch: main
+    buildCommand: npm run build          # aucune dépendance à installer
+    staticPublishPath: dist
+    envVars:
+      - key: BBL_API_URL
+        sync: false                       # adresse de l'API, ex. https://api.bbl.ci/api/ (lue pendant la construction)
+      - key: BBL_APP_TITLE
+        value: BBL Energy — Application commerciale
+      - key: BBL_SYNC_SECONDS
+        value: "20"
+      - key: BBL_GPS_TIMEOUT_SECONDS
+        value: "30"
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: same-origin
+      - path: /*
+        name: Permissions-Policy
+        value: geolocation=(self), camera=(self), microphone=()
+      - path: /*
+        name: Cache-Control
+        value: no-cache                   # nouvelle version visible dès le déploiement

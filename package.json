@@ -1,0 +1,15 @@
+{
+  "name": "bbl-energy-frontend",
+  "version": "7.1.0",
+  "description": "BBL Energy — interface (site statique, PWA) : page unique construite dans dist/, appelle l’API du dépôt bbl-energy-backend",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node build.js",
+    "dev": "node scripts/serveur-local.js",
+    "test": "node --test \"tests/*.test.js\""
+  }
+}
