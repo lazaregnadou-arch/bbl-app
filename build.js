@@ -21,7 +21,7 @@ const apiOrigin = /^https?:\/\//.test(CFG.config.apiUrl) ? new URL(CFG.config.ap
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org" + (apiOrigin ? ' ' + apiOrigin : '') + "; connect-src 'self'" + (apiOrigin ? ' ' + apiOrigin : '') + "; base-uri 'none'; form-action 'self'";
 const BOOT = '/* ============ Démarrage ============ */';
 if (ui0.indexOf(BOOT) < 0) { console.error('Repère de démarrage introuvable dans ui.js'); process.exit(1); }
-const ui = ui0.replace(BOOT, () => ui7 + '\n' + A('carte.js') + '\n' + A('layout.js') + '\n' + A('camera.js') + '\n' + BOOT); // module V7.0, cartes OpenStreetMap, mise en page (menu, pagination), appareil photo intégré, avant le démarrage
+const ui = ui0.replace(BOOT, () => ui7 + '\n' + A('carte.js') + '\n' + A('layout.js') + '\n' + A('camera.js') + '\n' + A('retour.js') + '\n' + BOOT); // module V7.0, cartes OpenStreetMap, mise en page (menu, pagination), appareil photo intégré, bouton Retour d'Android, avant le démarrage
 const V = f => fs.readFileSync(path.join(__dirname, 'vendor', f), 'utf8'); // bibliothèques tierces intégrées (Leaflet, licence BSD-2 : vendor/leaflet/LICENSE)
 const leafletJs = V('leaflet/leaflet.js').replace(/\/\/# sourceMappingURL=.*$/m, ''), leafletCss = V('leaflet/leaflet.css');
 const version = (engine.match(/ENGINE_VERSION = (\d+)/) || [])[1] || '?';
