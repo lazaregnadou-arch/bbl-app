@@ -359,6 +359,9 @@ var pfName = function (id) { return ((S.portfolios || []).find(function (p) { re
 var gestsOfPf = function (pf) { return pf ? S.users.filter(function (u) { return u.role === 'GEST' && u.status !== 'inactif' && u.pf === pf; }) : []; };
 function optList(list, cur, empty) { return (empty ? '<option value="">' + empty + '</option>' : '') + list.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (String(cur) === String(x[0]) ? ' selected' : '') + (x[2] ? ' disabled' : '') + '>' + esc(x[1]) + '</option>'; }).join(''); }
 var cityList = function () { return Object.keys(CITIES).map(function (c) { return [c, c]; }); };
+/* ville saisie au clavier, avec suggestions (villes connues + villes déjà saisies) ; toute ville est acceptée */
+function citySuggest() { var seen = {}; Object.keys(CITIES).concat((S.pdvs || []).map(function (p) { return p.city; }), (S.orgs || []).map(function (o) { return o.city; }), (S.users || []).map(function (u) { return u.city; })).forEach(function (c) { if (c && !seen[String(c).toLowerCase()]) seen[String(c).toLowerCase()] = c; }); return Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return a.localeCompare(b, 'fr'); }); }
+function cityField(id, label, cur, ch) { return '<div><label class="f" for="' + id + '">' + label + '</label><input id="' + id + '" class="inp" list="' + id + '_dl" autocomplete="off" autocapitalize="words" placeholder="Saisissez la ville" value="' + esc(cur || '') + '"' + (ch ? ' data-ch="' + ch + '"' : '') + '><datalist id="' + id + '_dl">' + citySuggest().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>'; }
 var comList = function () { return COMS().map(function (u) { return [u.id, u.name + (u.city ? ' · ' + u.city : '') + (u.zone ? ' · ' + u.zone : '')]; }); };
 var gestList = function () { return S.users.filter(function (u) { return u.role === 'GEST' && u.status !== 'inactif'; }).map(function (u) { var n = pfName(u.pf); return [u.id, u.name + ' · ' + (n ? 'portefeuille ' + n : 'sans portefeuille (à attribuer d’abord)'), !n]; }); };
 var pfList = function () { return (S.portfolios || []).map(function (p) { return [p.id, p.name]; }); };
@@ -381,7 +384,7 @@ function accNewForm() {
   else if (PERSO_FICHE[role]) {
     var ex = S.users.filter(function (u) { return u.role === PERSO_FICHE[role] && u.status !== 'inactif' && !accHasAccount(role, u.id); }).map(function (u) { return [u.id, 'Fiche existante sans compte : ' + u.name]; });
     h = (ex.length ? selField('ac_ref', 'Personne', [['new', 'Nouvelle personne (fiche créée avec le compte)']].concat(ex), f.ref, null, 'accref') : '');
-    if (f.ref === 'new' || !ex.length) h += '<div class="grid2">' + (role === 'commercial' ? selField('ac_city', 'Ville', cityList(), f.ac_city || 'Abidjan') : '') + (role === 'gest' ? selField('ac_pf', 'Portefeuille (obligatoire)', pfList(), f.ac_pf, '— choisir —') : '') +
+    if (f.ref === 'new' || !ex.length) h += '<div class="grid2">' + (role === 'commercial' ? cityField('ac_city', 'Ville', f.ac_city || '') : '') + (role === 'gest' ? selField('ac_pf', 'Portefeuille (obligatoire)', pfList(), f.ac_pf, '— choisir —') : '') +
       field('ac_zone', 'Zone de travail (saisie libre)', f.ac_zone, ' placeholder="ex. Yopougon, Abobo"') + field('ac_tel', 'Téléphone', f.ac_tel, ' inputmode="tel"') + '</div>' +
       (role === 'gest' && !(S.portfolios || []).length ? '<p class="xs mt8" style="color:#B83227">Créez d’abord un portefeuille (Paramètres › Portefeuilles).</p>' : '') +
       (role === 'commercial' ? '<p class="xs muted mt8">Il apparaîtra automatiquement dans « Équipe & catalogue » avec ses objectifs mensuels (modifiables dans sa fiche).</p>' : '');
@@ -390,7 +393,7 @@ function accNewForm() {
     var exo = ACTORS().filter(function (o) { return o.type === T && !accHasAccount(role, o.id); }).map(function (o) { return [o.id, 'Structure existante sans compte : ' + shortName(o.id)]; });
     var cur = f.ref !== 'new' ? org(f.ref) : null;
     h = (exo.length ? selField('ac_ref', 'Structure', [['new', 'Nouvelle structure (créée avec le compte)']].concat(exo), f.ref, null, 'accref') : '');
-    if (f.ref === 'new' || !exo.length) h += field('ac_fn', 'Raison sociale', f.ac_fn) + '<div class="grid2">' + selField('ac_city', 'Ville', cityList(), f.ac_city || 'Abidjan') + field('ac_zone', 'Zone de travail (saisie libre)', f.ac_zone) + field('ac_tel', 'Téléphone', f.ac_tel, ' inputmode="tel"') +
+    if (f.ref === 'new' || !exo.length) h += field('ac_fn', 'Raison sociale', f.ac_fn) + '<div class="grid2">' + cityField('ac_city', 'Ville', f.ac_city || '') + field('ac_zone', 'Zone de travail (saisie libre)', f.ac_zone) + field('ac_tel', 'Téléphone', f.ac_tel, ' inputmode="tel"') +
       (role === 'distributeur' ? selField('ac_pt', 'Sous un partenaire (facultatif)', ACTORS().filter(function (o) { return o.type === 'Partenaire'; }).map(function (o) { return [o.id, shortName(o.id)]; }), f.ac_pt, '— direct BBL —') : '') + '</div>';
     h += '<div class="card flat mt8"><b class="small">Rattachements obligatoires</b><div class="grid2">' + selField('ac_com', 'Commercial BBL (supervise son activité)', comList(), f.ac_com || (cur && cur.com) || '', '— choisir —') +
       selField('ac_gest', 'Gestionnaire (lui fournit le stock)', gestList(), f.ac_gest || (cur ? (gestsOfPf(cur.pf)[0] || {}).id : '') || '', '— choisir —') + '</div>' +
@@ -404,7 +407,7 @@ function accSheet() {
   var fi = u.fiche || {}; var o = fi.kind === 'org' ? org(fi.id) : null; var person = fi.kind === 'user' && !NATIONAL_ROLES[u.role] && u.role !== 'cdi';
   var h = '<h3>' + esc(u.display) + ' <span class="xs muted">(' + esc(u.login) + ')</span></h3><div class="xs muted">' + (ROLE_LBL[u.role] || u.role) + ' · ' + (u.active ? 'actif' : 'désactivé') + ' · dernière connexion ' + (u.lastLogin ? dt(u.lastLogin) : 'jamais') + '</div>' +
     '<div class="card flat mt8 small">' + esc(u.refLabel || '') + '</div>' + field('am_d', 'Nom affiché', u.display);
-  if (person || o) h += '<div class="grid2">' + field('am_n', o ? 'Raison sociale' : 'Nom de la fiche', fi.name) + field('am_z', 'Zone de travail (saisie libre)', fi.zone) + field('am_t', 'Téléphone', fi.phone, ' inputmode="tel"') + ((o || u.role === 'commercial') ? selField('am_c', 'Ville', cityList(), fi.city) : '') + '</div>';
+  if (person || o) h += '<div class="grid2">' + field('am_n', o ? 'Raison sociale' : 'Nom de la fiche', fi.name) + field('am_z', 'Zone de travail (saisie libre)', fi.zone) + field('am_t', 'Téléphone', fi.phone, ' inputmode="tel"') + ((o || u.role === 'commercial') ? cityField('am_c', 'Ville', fi.city) : '') + '</div>';
   if (u.role === 'gest') h += selField('am_pf', 'Portefeuille', pfList(), fi.pf, '— aucun —');
   if (o) h += '<div class="card flat mt8"><b class="small">Rattachements (obligatoires)</b><div class="grid2">' + selField('am_com', 'Commercial BBL', comList(), o.com, '— choisir —') + selField('am_gest', 'Gestionnaire', gestList(), (gestsOfPf(o.pf)[0] || {}).id || '', '— choisir —') + '</div>' +
     '<label class="row small mt8" style="gap:8px"><input type="checkbox" id="am_wp"> Transférer aussi ses PDV au nouveau commercial</label></div>';
@@ -437,7 +440,7 @@ function visitIdent(V) {
   var city = I.city || me.city || 'Abidjan';
   return h + '<div class="card"><b class="small">Nouveau point de vente</b><p class="xs muted">Aucun PDV enregistré ne correspond' + (V.forceNew ? ' (ressemblance écartée par vous, journalisé)' : '') + '. Complétez puis continuez la visite.</p>' +
     '<div class="grid2">' + selField('vi_ty', 'Type', PDV_TYPES.map(function (t) { return [t, t]; }), I.type || 'Boutique') + selField('vi_cl', 'Classe', [['A', 'A'], ['B', 'B'], ['C', 'C']], I.classe || 'C') +
-    selField('vi_ci', 'Ville', cityList(), city) + field('vi_co', 'Commune / quartier', I.commune, ' list="vi_coms"') + '</div><datalist id="vi_coms">' + (city === 'Abidjan' ? COMMUNES : [city]).map(function (c) { return '<option value="' + c + '">'; }).join('') + '</datalist>' +
+    cityField('vi_ci', 'Ville', city) + field('vi_co', 'Commune / quartier', I.commune, ' list="vi_coms"') + '</div><datalist id="vi_coms">' + (city === 'Abidjan' ? COMMUNES : [city]).map(function (c) { return '<option value="' + c + '">'; }).join('') + '</datalist>' +
     selField('vi_o', 'Livré par (distributeur ou partenaire)', mine.map(function (o) { return [o.id, o.type === 'BBL' ? 'BBL Energy (livraison directe)' : o.name]; }), I.org || mine[0].id) +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="vi_alc" ' + (I.alc ? 'checked' : '') + '> Licence de vente d’alcool vérifiée</label>' +
     '<button class="btn gold mt12" data-a="vnewgo">Enregistrer le PDV et continuer la visite</button></div>';
