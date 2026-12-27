@@ -298,7 +298,8 @@ function gSales(c) { var ids = gestOrgs(c).map(function (o) { return 'org:' + o.
   return gestFilters(c) + '<div class="sec-t">Ventes récentes</div><div class="card list">' + (sales.map(function (s) { return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + esc((pdv(s.buyer) || {}).name || s.buyer) + ' · ' + esc(shortName(s.seller.slice(4))) + '<div class="xs muted">' + dt(s.ts) + ' · livraison ' + esc(s.deliv || '—') + ' · ' + esc(s.status) + '</div></div><b class="small">' + fmt(s.amount) + '</b></div>'; }).join('') || '<div class="small muted">Aucune vente</div>') + '</div>' +
     '<div class="sec-t">Livraisons et mouvements</div><div class="card list">' + (moves.map(function (m) { return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + esc(m.type) + ' · ' + esc(m.id) + '<div class="xs muted">' + dt(m.ts) + ' · ' + esc(locName(m.from)) + ' → ' + esc(locName(m.to)) + '</div></div><span class="chip ' + (ST_CHIP[m.status] || 'n') + '">' + esc(m.status) + '</span></div>'; }).join('') || '<div class="small muted">Aucun mouvement</div>') + '</div>';
 }
-function gStock(c) { var orgs = gestOrgs(c);
+function gStock(c) { return demandAdmin(function (l) { return gestOrgs(c).some(function (o) { return 'org:' + o.id === l; }); }) + gStockList(c); }
+function gStockList(c) { var orgs = gestOrgs(c);
   // commerciaux BBL qui suivent les structures du périmètre (même portefeuille) : leur stock est visible en consultation
   var coms = orgs.map(function (o) { return o.com; }).filter(function (x, i, a) { return x && a.indexOf(x) === i && user(x); });
   var low = (S.params.lowPacks || 0);

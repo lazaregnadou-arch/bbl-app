@@ -27,10 +27,12 @@ test('retour avant le démarrage : choix du PDV, ou écran d’origine si le PDV
   const d = load({ step: 1, pdv: 'p1', direct: true }); d.backStep(); assert.equal(d.UI.visit, null); assert.equal(c.asked + d.asked, 0);
 });
 
-test('quantité tapée : prise telle quelle, ramenée au stock disponible avec un message', () => {
+test('quantité tapée : au-delà du stock, le surplus est gardé en attente (vente, visite) ou ramené au disponible (ailleurs)', () => {
   const c = load({ step: 5, lines: {}, vis: { items: {} } });
   assert.equal(c.setQty('vqty', 'A', '500', 800), 500); assert.equal(c.UI.visit.lines.A, 500); assert.equal(c.msgs.length, 0);
-  assert.equal(c.setQty('sqty', 'A', '500', 120), 120); assert.match(c.msgs[0], /Stock disponible : 120/);
+  assert.equal(c.setQty('sqty', 'A', '500', 120), 500); assert.deepEqual([c.UI.sell.lines.A, c.UI.sell.wait.A, c.msgs.length], [120, 380, 0]);
+  c.setQty('sqty', 'A', '100', 120); assert.deepEqual([c.UI.sell.lines.A, c.UI.sell.wait.A], [100, 0]); c.setQty('vqty', 'B', '500', 0); assert.equal(JSON.stringify(c.waitList(c.UI.visit)), '[{"sku":"B","packs":500}]');
+  assert.equal(c.setQty('poqty', 'A', '500', 120), 120); assert.match(c.msgs[0], /Stock disponible : 120/);
   assert.equal(c.setQty('poqty', 'A', '', 10), 0); assert.equal(c.setQty('vdq', 'S', '-3a', 9), 3); assert.equal(c.UI.visit.vis.items.S, 3);
 });
 
