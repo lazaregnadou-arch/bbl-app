@@ -309,3 +309,9 @@ body.cam-open{overflow:hidden}
 /* prix de vente saisi par le vendeur (ventes.js) */
 .prx{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:6px;font-size:12px}.prx label{flex-basis:100%;font-weight:600}.prx input.inp{width:96px;padding:6px 8px;font-size:16px}
 .tbl.vt th,.tbl.vt td{padding-left:3px;padding-right:3px}
+/* objectifs */
+.obk{padding:14px 0;border-bottom:1px solid var(--line)}.obk:first-child{padding-top:2px}.obk:last-child{border-bottom:0;padding-bottom:2px}
+.obg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 8px;margin-top:12px;font-size:13px;font-variant-numeric:tabular-nums}.obg .xs{margin-bottom:2px}
+.obi{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.obi:last-child{border-bottom:0}
+.obi label{flex:1;font-size:14px}.obi label .xs{display:block;margin-top:2px}.obi .inp{width:96px;text-align:right;flex-shrink:0}
+@media(min-width:900px){.obg{grid-template-columns:repeat(5,1fr)}}

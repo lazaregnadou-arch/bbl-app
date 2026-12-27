@@ -447,7 +447,7 @@ function accSheet() {
   if (u.role === 'gest') h += selField('am_pf', 'Portefeuille', pfList(), fi.pf, '— aucun —') + linkPick(fi.pf || null, 'lm');
   if (o) h += '<div class="card flat mt8"><b class="small">Rattachements (obligatoires)</b><div class="grid2">' + selField('am_com', 'Commercial BBL', comList(), o.com, '— choisir —') + selField('am_gest', 'Gestionnaire', gestList(), (gestsOfPf(o.pf)[0] || {}).id || '', '— choisir —') + '</div>' +
     '<label class="row small mt8" style="gap:8px"><input type="checkbox" id="am_wp"> Transférer aussi ses PDV au nouveau commercial</label></div>';
-  if (u.role === 'commercial' && fi.id) { var t = S.targets[fi.id] || {}; h += '<div class="card flat mt8"><b class="small">Objectifs mensuels</b><div class="grid2">' + [['v', 'visites', 'Visites'], ['u', 'uniques', 'PDV uniques'], ['n', 'nouveaux', 'Nouveaux PDV'], ['ca', 'ca', 'CA (F)']].map(function (x) { return field('am_t' + x[0], x[2], t[x[1]] != null ? String(t[x[1]]) : '', ' inputmode="numeric"'); }).join('') + '</div></div>'; }
+  if (u.role === 'commercial' && fi.id) h += '<button class="btn line mt8" data-a="obgo" data-x="' + fi.id + '">Fixer ses objectifs mensuels</button>';
   if (u.role === 'commercial' && fi.id) { var mine = ACTORS().filter(function (z) { return z.com === fi.id; }); h += '<div class="xs muted mt8">Structures supervisées : ' + (mine.map(function (z) { return esc(shortName(z.id)); }).join(', ') || 'aucune') + '</div>'; }
   return h + '<button class="btn gold mt12" data-a="accsave">Enregistrer les modifications</button>' +
     '<div class="grid2 mt12"><button class="btn line sm" style="width:100%" data-a="accupd" data-x="' + u.id + '">Changer le profil</button><button class="btn line sm" style="width:100%" data-a="accpw" data-x="' + u.id + '">Nouveau mot de passe</button>' +
@@ -479,7 +479,7 @@ function visitIdent(V) {
   // aucune correspondance (ou confirmé nouveau) : création pendant la visite
   var city = I.city || me.city || 'Abidjan';
   return h + '<div class="card"><b class="small">Compléter la fiche</b><p class="xs muted">Aucun PDV enregistré ne correspond' + (V.forceNew ? ' (ressemblance écartée par vous, journalisé)' : '') + '. Complétez puis continuez la visite.</p>' +
-    '<div class="grid2">' + selField('vi_ty', 'Type', PDV_TYPES.map(function (t) { return [t, t]; }), I.type || 'Boutique') + selField('vi_cl', 'Classe', [['A', 'A'], ['B', 'B'], ['C', 'C']], I.classe || 'C') +
+    '<div class="grid2">' + selField('vi_ty', 'Type', PDV_TYPES.map(function (t) { return [t, t]; }), I.type || '', '— choisir —') + selField('vi_cl', 'Classe', [['A', 'A'], ['B', 'B'], ['C', 'C']], I.classe || 'C') +
     cityField('vi_ci', 'Ville', city) + field('vi_co', 'Commune / quartier', I.commune, ' list="vi_coms"') + '</div><datalist id="vi_coms">' + (city === 'Abidjan' ? COMMUNES : [city]).map(function (c) { return '<option value="' + c + '">'; }).join('') + '</datalist>' +
     selField('vi_o', 'Livré par (distributeur ou partenaire)', mine.map(function (o) { return [o.id, o.type === 'BBL' ? 'BBL Energy (livraison directe)' : o.name]; }), I.org || mine[0].id) +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="vi_alc" ' + (I.alc ? 'checked' : '') + '> Licence de vente d’alcool vérifiée</label>' +
@@ -498,7 +498,7 @@ function cNet(me) {
     var visits = S.visits.filter(function (v) { return pset[v.pdv]; }).sort(function (a, b) { return b.ts - a.ts; }).slice(0, 3);
     var al = S.alerts.filter(function (a) { return a.status !== 'résolue' && (a.target === loc || pset[a.target]); });
     var out = PRODUCTS.filter(function (p) { return avail(loc, p.sku) <= 0; }), lowP = PRODUCTS.filter(function (p) { var v = avail(loc, p.sku) / p.upp; return v > 0 && v < low; });
-    var t = S.targets[o.id] || {};
+    var t = tgtOf(o.id);
     return '<div class="card"><div class="row between"><div><b>' + esc(o.name) + '</b><div class="xs muted">' + esc(o.type + ' · ' + (o.city || '') + (o.zone ? ' · ' + o.zone : '')) + '</div></div><span class="chip ' + (al.length || out.length ? 'r' : '') + '" style="white-space:nowrap;flex-shrink:0">' + (al.length || out.length ? 'à suivre' : 'ok') + '</span></div>' +
       '<div class="xs muted mt8">Gestionnaire : ' + (gs.map(function (u) { return esc(u.name); }).join(', ') || '<span style="color:#B83227">aucun</span>') + (o.pf ? ' · portefeuille ' + esc(pfName(o.pf) || o.pf) : '') + '</div>' +
       '<div class="grid3 mt8"><div class="kpi"><div class="l">Stock</div><div class="v">' + fmtN(totalUnits(loc) / PK) + ' pk</div></div><div class="kpi"><div class="l">CA du mois</div><div class="v">' + fmtM(ca) + '</div>' + (t.ca ? '<div class="xs muted">obj. ' + fmtM(t.ca) + '</div>' : '') + '</div><div class="kpi"><div class="l">PDV servis</div><div class="v">' + served + ' / ' + pdvs.length + '</div></div></div>' +
@@ -520,7 +520,6 @@ Object.assign(A, {
       if (pfCh && !(await run('pfAssignGest', { user: fi.id, pf: val('am_pf') || null }, { close: false, silent: true }))) return;
       if (lk.n && !(await run('gestLinks', { user: fi.id, orgs: lk.orgs, coms: lk.coms, delOrgs: lk.delOrgs, delComs: lk.delComs }, { close: false, silent: true }))) return;
       if (o && !(await run('orgLinks', { org: o.id, com: val('am_com'), gest: val('am_gest'), withPdv: !!(document.getElementById('am_wp') || {}).checked }, { close: false, silent: true }))) return;
-      if (u.role === 'commercial' && document.getElementById('am_tv') && !(await run('targetsSet', { id: fi.id, visites: val('am_tv'), uniques: val('am_tu'), nouveaux: val('am_tn'), ca: val('am_tca') }, { close: false, silent: true }))) return;
       await accReload(); closeSheet(); toast('Compte mis à jour (journalisé)');
     } catch (e) { toast(e.message); } },
   accdel: function (x) { var u = (UI.acc || []).find(function (z) { return String(z.id) === String(x); }); if (!u) return;
@@ -537,7 +536,7 @@ Object.assign(A, {
   vuse: function (x) { var V = UI.visit; if (!x || !pdv(x)) return toast('PDV hors de votre portefeuille'); V.pdv = x; V.step = 1; V.match = null; window.scrollTo(0, 0); }, // la photo et la position déjà prises servent à la visite
   vnew: function () { keepIdent(); UI.visit.forceNew = true; },
   vidfake: function () { var V = UI.visit; keepIdent(); V.photo = fakePhoto((V.ident || {}).name || 'Point de vente'); V.photoHash = 'demo' + Math.random().toString(36).slice(2); V.phash = ''; if (!V.gps || V.gps.err) V.gps = { acc: ri(4, 22), demo: true }; V.match = null; },
-  vnewgo: async function () { var V = UI.visit; var I = keepIdent(); if (!I.name) return toast('Nom du point de vente obligatoire'); if (!I.commune) return toast('Commune / quartier obligatoire'); if (!V.photo) return toast('Photo de la façade obligatoire');
+  vnewgo: async function () { var V = UI.visit; var I = keepIdent(); if (!I.name) return toast('Nom du point de vente obligatoire'); if (!I.commune) return toast('Commune / quartier obligatoire'); if (!I.type) return toast('Choisissez le type de point de vente'); if (!V.photo) return toast('Photo de la façade obligatoire');
     var g = V.gps && !V.gps.err && V.gps.lat != null ? V.gps : {};
     var r = await run('pdvCreate', { name: I.name, tel: I.tel, type: I.type, classe: I.classe, city: I.city, commune: I.commune, org: I.org, alc: !!I.alc, lat: g.lat, lng: g.lng, acc: g.acc, phash: V.phash || '', photoData: photoPayload(V.photo), confirmNew: !!V.forceNew }, { close: false });
     if (r && r.id) { V.pdv = r.id; V.step = 1; V.match = null; window.scrollTo(0, 0); } },
