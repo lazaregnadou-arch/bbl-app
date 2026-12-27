@@ -299,3 +299,7 @@ body.cam-open{overflow:hidden}
 /* bandeau « Nouvelle version » (maj.js) */
 #maj-bar{position:fixed;left:50%;transform:translateX(-50%);top:10px;z-index:120;display:flex;align-items:center;gap:12px;background:var(--green);color:#fff;padding:10px 12px 10px 16px;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.25);font-size:14px;max-width:94%}
 #maj-bar button{flex:none;border:0;border-radius:10px;padding:9px 14px;background:var(--gold);color:var(--green);font-weight:700;cursor:pointer}
+/* quantité saisissable entre « − » et « + » (saisie.js) ; 16 px : pas de zoom automatique sur iPhone */
+.qte{width:62px;height:36px;text-align:center;font-size:16px;font-weight:700;border:1.5px solid #cfcabd;border-radius:9px;background:#fff;color:var(--ink);padding:0 4px}
+.qte:focus{outline:2px solid var(--gold);border-color:var(--gold)}
+.qte:disabled{background:#eee;color:#999}
