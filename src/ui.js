@@ -82,11 +82,15 @@ async function api(path, body, method) {
   var r;
   try { r = await fetch(API + path, { method: method || (body ? 'POST' : 'GET'), headers: body ? { 'Content-Type': 'application/json', 'X-BBL': '1' } : { 'X-BBL': '1' }, body: body ? JSON.stringify(body) : undefined, credentials: 'include', cache: 'no-store' }); }
   catch (e) { SV.online = false; renderTop(); var er = new Error('Serveur injoignable : vérifiez la connexion réseau. Aucune donnée n’a été modifiée.'); er.offline = true; throw er; }
+  var j = r.status === 204 ? null : await r.json().catch(function () { return null; });
+  /* API indisponible (redéploiement, panne, relais en erreur 502/503/504, page HTML au lieu d'une réponse de l'API) : traité comme une coupure
+     réseau, les saisies terrain restent dans la file d'attente. Une réponse 500 de l'API elle-même n'est pas concernée. */
+  if (r.status !== 204 && r.status !== 401 && (!j || [408, 502, 503, 504].indexOf(r.status) >= 0 || (r.status === 429 && path !== 'login'))) {
+    SV.online = false; renderTop(); var eu = new Error('Serveur momentanément indisponible : réessayez dans un instant.'); eu.offline = true; eu.status = r.status; throw eu; }
   if (!SV.online) { SV.online = true; renderTop(); }
   if (r.status === 401 && path !== 'login') { ME = null; purgeCache(); renderLogin('Session expirée : reconnectez-vous.'); var ea = new Error('Session expirée'); ea.auth = true; throw ea; }
   if (r.status === 204) return null;
-  var j = await r.json().catch(function () { return null; });
-  if (!r.ok) throw new Error((j && j.error) || ('Erreur serveur (' + r.status + ')'));
+  if (!r.ok) { var es = new Error(j.error || ('Erreur serveur (' + r.status + ')')); es.status = r.status; throw es; }
   return j;
 }
 /* synchronisation par différences : le navigateur indique sa version ; le serveur renvoie seulement ce qui a changé
@@ -141,20 +145,33 @@ async function loadOutbox() {
     if (v) { var seen = {}; SV.outbox = (v.outbox || []).concat(ls).filter(function (q) { if (seen[q.id]) return false; seen[q.id] = 1; return true; }); SV.failed = (v.failed || []).concat(ko); }
     SV.idbOk = true; if (ls.length || ko.length) await saveOutbox(); else { localStorage.removeItem(k); localStorage.removeItem(k + '_ko'); }
   } catch (e) { SV.idbOk = false; }
+  if (requeueLost()) await saveOutbox();
 }
+/* remet en file des opérations refusées, dans l'ordre de saisie. Sans risque de doublon : opId, une opération déjà reçue n'est pas réappliquée */
+function requeue(list) {
+  SV.failed = SV.failed.filter(function (f) { return list.indexOf(f) < 0; });
+  SV.outbox = list.map(function (f) { f.q.tries = 0; return f.q; }).concat(SV.outbox).sort(function (a, b) { return a.ts - b.ts; });
+  return list.length;
+}
+/* anciennes versions : une API indisponible (502, 503, 504) classait à tort les saisies en « refusées » ; elles sont reprises automatiquement */
+function requeueLost() { return requeue(SV.failed.filter(function (f) { return /^Erreur serveur \(50[234]\)$/.test(f.err); })); }
 async function saveOutbox() {
   var k = obKey(), data = { outbox: SV.outbox, failed: SV.failed };
   if (SV.idbOk !== false) { try { await idbDo('readwrite', function (s) { return s.put(data, k); }); localStorage.removeItem(k); localStorage.removeItem(k + '_ko'); return; } catch (e) { SV.idbOk = false; } }
   try { localStorage.setItem(k, JSON.stringify(SV.outbox)); localStorage.setItem(k + '_ko', JSON.stringify(SV.failed)); } catch (e) { toast('Mémoire du téléphone pleine : synchronisez dès que possible.'); }
 }
 function queueOffline(cmd, payload) { payload.offline = true; payload.ts = payload.ts || Date.now(); payload.opId = payload.opId || 'OP-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); SV.outbox.push({ id: ref('Q'), cmd: cmd, payload: payload, ts: Date.now() }); saveOutbox(); renderTop(); }
+var MAX_TRIES = 5; // erreur technique du serveur (500) : nouvelles tentatives avant de classer l'opération en « refusée »
 async function flushOutbox() {
   if (!SV.outbox.length || SV.flushing) return; SV.flushing = true;
   try { while (SV.outbox.length) { var q = SV.outbox[0];
-      try { var res = await api('cmd', cmdBody(q.cmd, q.payload)); applyServer(res); SV.outbox.shift(); saveOutbox(); toast('Synchronisé : ' + ((res.result && res.result.msg) || q.cmd)); }
-      catch (e) { if (e.offline || e.auth) break; SV.failed.push({ q: q, err: e.message, ts: Date.now() }); SV.outbox.shift(); saveOutbox(); toast('Opération hors connexion refusée par le serveur : ' + e.message); } }
+      try { var res = await api('cmd', cmdBody(q.cmd, q.payload)); applyServer(res); dequeue(q); toast('Synchronisé : ' + ((res.result && res.result.msg) || q.cmd)); }
+      catch (e) { if (e.offline || e.auth) break;
+        if (e.status >= 500 && (q.tries = (q.tries || 0) + 1) < MAX_TRIES) { saveOutbox(); break; }
+        SV.failed.push({ q: q, err: e.message, ts: Date.now() }); dequeue(q); toast('Opération hors connexion refusée par le serveur : ' + e.message); } }
   } finally { SV.flushing = false; renderTop(); render(); }
 }
+function dequeue(q) { SV.outbox = SV.outbox.filter(function (x) { return x !== q; }); saveOutbox(); } // par identité : la file peut changer pendant l'envoi
 window.addEventListener('online', function () { pull(true); });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) pull(); });
 
@@ -1199,9 +1216,10 @@ var A = {
   /* mode serveur */
   sync: function () { toast('Synchronisation…'); return pull(true); },
   account: function () { sheet('<h3>' + esc(ME.name) + '</h3><div class="small muted">' + esc(ME.login) + ' · ' + (ROLE_LBL[ME.role] || '') + '</div><div class="xs muted mt8">Dernière synchronisation : ' + (SV.lastSync ? dt(SV.lastSync) : '—') + ' · version des données ' + SV.v + '</div>' +
-    (SV.failed.length ? '<div class="note mt8" style="background:#FBE9E7;border-color:#B83227">' + SV.failed.length + ' opération(s) hors connexion refusée(s) par le serveur :<br>' + SV.failed.slice(-5).map(function (f) { return esc(f.q.cmd + ' · ' + f.err); }).join('<br>') + '</div><button class="btn line sm mt8" data-a="clearfailed">Effacer cette liste</button>' : '') +
+    (SV.failed.length ? '<div class="note mt8" style="background:#FBE9E7;border-color:#B83227">' + SV.failed.length + ' opération(s) hors connexion refusée(s) par le serveur :<br>' + SV.failed.slice(-5).map(function (f) { return esc(f.q.cmd + ' · ' + f.err); }).join('<br>') + '</div><button class="btn sm mt8" data-a="retryfailed">Réessayer l’envoi</button> <button class="btn line sm mt8" data-a="clearfailed">Effacer cette liste</button>' : '') +
     '<button class="btn line mt12" data-a="pwform">Changer mon mot de passe</button><button class="btn red mt8" data-a="logout">Se déconnecter</button>'); },
-  clearfailed: function () { SV.failed = []; saveOutbox(); closeSheet(); },
+  retryfailed: async function () { requeue(SV.failed.slice()); await saveOutbox(); closeSheet(); renderTop(); return pull(true); },
+  clearfailed: function () { if (!confirm('Effacer définitivement ces opérations ? Elles ne pourront plus être envoyées.')) return; SV.failed = []; saveOutbox(); closeSheet(); },
   pwform: function () { sheet(pwSheet(false)); },
   pwgo: async function () { var n = $('#pw_n').value, c = $('#pw_c').value; if (n.length < 10) return toast('10 caractères minimum'); if (n !== c) return toast('La confirmation ne correspond pas');
     try { await api('password', { old: $('#pw_o').value, password: n }); ME.mustChange = false; closeSheet(); toast('Mot de passe modifié'); } catch (e) { toast(e.message); } },
@@ -1263,8 +1281,8 @@ document.addEventListener('input', function (e) { var k = e.target.dataset && e.
 /* ============ Démarrage ============ */
 (async function boot() {
   var offlineBoot = false;
-  if (/^https?:/.test(location.protocol)) { try { var r = await fetch(API + 'health', { cache: 'no-store' }); var hj = r.ok ? await r.json() : {}; if (hj.app === 'bbl') { MODE = 'server'; SV.env = hj.env; SV.storage = hj.storage; if (hj.engine && CONFIG.engine && hj.engine !== CONFIG.engine) setTimeout(function () { toast('⚠ Version de l’interface différente de celle du serveur : rechargez la page ; si le message persiste, prévenez l’administrateur (moteur à mettre à jour).'); }, 1500); if (hj.env === 'recette') document.title = 'RECETTE — ' + document.title; } }
-    catch (e) { var oc = offlineCopy(); if (oc) { MODE = 'server'; offlineBoot = oc.me; } } }
+  if (/^https?:/.test(location.protocol)) { try { var r = await fetch(API + 'health', { cache: 'no-store' }); if (r.status >= 500) throw Object.assign(new Error('API indisponible'), { api: true }); var hj = r.ok ? await r.json() : {}; if (hj.app === 'bbl') { MODE = 'server'; SV.env = hj.env; SV.storage = hj.storage; if (hj.engine && CONFIG.engine && hj.engine !== CONFIG.engine) setTimeout(function () { toast('⚠ Version de l’interface différente de celle du serveur : rechargez la page ; si le message persiste, prévenez l’administrateur (moteur à mettre à jour).'); }, 1500); if (hj.env === 'recette') document.title = 'RECETTE — ' + document.title; } }
+    catch (e) { var oc = offlineCopy(); if (oc) { MODE = 'server'; offlineBoot = oc.me; } else if (e.api) MODE = 'server'; } } // API en panne (5xx) : jamais la démonstration locale, où les saisies seraient perdues
   if (MODE === 'server' && 'serviceWorker' in navigator && window.isSecureContext) { try { navigator.serviceWorker.register('sw.js'); } catch (e) { } }
   if (offlineBoot) { // ouverture sans réseau : dernière copie des données de CET utilisateur, opérations terrain mises en file d'attente
     document.body.classList.add('srv'); ME = offlineBoot; SV.online = false; await loadOutbox(); var c = JSON.parse(localStorage.getItem('bbl_cache_' + ME.login));
@@ -1275,8 +1293,8 @@ document.addEventListener('input', function (e) { var k = e.target.dataset && e.
   }
   if (MODE === 'server') {
     document.body.classList.add('srv');
-    try { var me = await api('me'); ME = me.user; } catch (e) { ME = null; }
-    if (!ME) { purgeCache(); return renderLogin(); }
+    var down = null; try { var me = await api('me'); ME = me.user; } catch (e) { ME = null; if (e.offline) down = e.message; }
+    if (!ME) { if (!down) purgeCache(); return renderLogin(down); }
     await openSpace('réouverture de session'); // une erreur de chargement n'affiche plus une page vide ni le formulaire de connexion
   } else { loadLocal(); saveLocal(); render(); }
 })();
