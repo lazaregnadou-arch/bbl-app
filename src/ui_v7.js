@@ -301,7 +301,8 @@ function gSales(c) { var ids = gestOrgs(c).map(function (o) { return 'org:' + o.
 function gStock(c) { return demandAdmin(function (l) { return gestOrgs(c).some(function (o) { return 'org:' + o.id === l; }); }) + gStockList(c); }
 function gStockList(c) { var orgs = gestOrgs(c);
   // commerciaux BBL qui suivent les structures du périmètre (même portefeuille) : leur stock est visible en consultation
-  var coms = orgs.map(function (o) { return o.com; }).filter(function (x, i, a) { return x && a.indexOf(x) === i && user(x); });
+  var direct = c.senior ? COMS().filter(function (u) { var f = UI.gf || {}; return u.pf && !f.zone && (!f.pf || f.pf === u.pf); }) : c.pf ? comsOfPf(c.pf.id) : []; // commerciaux rattachés directement
+  var coms = orgs.map(function (o) { return o.com; }).concat(direct.map(function (u) { return u.id; })).filter(function (x, i, a) { return x && a.indexOf(x) === i && user(x); });
   var low = (S.params.lowPacks || 0);
   var row = function (label, l, sub) { var tot = PRODUCTS.reduce(function (a, p) { return a + avail(l, p.sku) / p.upp; }, 0);
     return '<tr><td>' + esc(label) + (sub ? '<div class="xs muted">' + esc(sub) + '</div>' : '') + '</td><td style="text-align:right"><b>' + fmtN(tot) + '</b></td>' + PRODUCTS.map(function (p) { var u = avail(l, p.sku) / p.upp; return '<td style="text-align:right;color:' + (u <= 0 ? '#B83227' : u < low ? '#B26A00' : 'inherit') + '">' + fmtN(u) + '</td>'; }).join('') + '</tr>'; };
@@ -318,8 +319,8 @@ function gStockList(c) { var orgs = gestOrgs(c);
   return gestFilters(c) + mine + (rupt ? '<div class="note mb8" style="background:#FBE9E7;border-color:#B83227">' + rupt + ' stock(s) avec au moins un produit en rupture (en rouge). En orange : sous le seuil de ' + low + ' packs.</div>' : '') +
     '<div class="sec-t">Distributeurs et partenaires</div><div class="card" style="overflow-x:auto"><table class="tbl" style="white-space:nowrap">' + head('Structure') +
     (orgs.map(function (o) { return row(shortName(o.id), 'org:' + o.id, o.type + ' · commercial BBL : ' + uname(o.com)); }).join('') || '<tr><td colspan="' + (PRODUCTS.length + 2) + '" class="muted">Aucune structure</td></tr>') + '</table></div>' +
-    '<div class="sec-t">Commerciaux BBL de ces structures</div><div class="card" style="overflow-x:auto"><table class="tbl" style="white-space:nowrap">' + head('Commercial BBL') +
-    (coms.map(function (id) { return row(uname(id), 'com:' + id, orgs.filter(function (o) { return o.com === id; }).map(function (o) { return shortName(o.id); }).join(', ')); }).join('') || '<tr><td colspan="' + (PRODUCTS.length + 2) + '" class="muted">Aucun commercial rattaché</td></tr>') + '</table>' +
+    '<div class="sec-t">Commerciaux BBL suivis</div><div class="card" style="overflow-x:auto"><table class="tbl" style="white-space:nowrap">' + head('Commercial BBL') +
+    (coms.map(function (id) { return row(uname(id), 'com:' + id, orgs.filter(function (o) { return o.com === id; }).map(function (o) { return shortName(o.id); }).join(', ') || 'rattachement direct'); }).join('') || '<tr><td colspan="' + (PRODUCTS.length + 2) + '" class="muted">Aucun commercial rattaché</td></tr>') + '</table>' +
     '<p class="xs muted mt8">Disponible en packs (stock − réservé − demandes en attente). Consultation uniquement.</p></div>';
 }
 function gFin(c) { var ids = gestOrgs(c).map(function (o) { return o.id; }); var inn = function (x) { return ids.indexOf(x) >= 0; };
@@ -334,9 +335,9 @@ function parPortfolios() {
   var P = S.portfolios || []; var G = S.users.filter(function (u) { return u.role === 'GEST' || u.role === 'GSEN'; });
   var pfOpt = function (cur, id) { return '<select id="' + id + '" class="inp" style="padding:6px"><option value="">— aucun —</option>' + P.map(function (p) { return '<option value="' + p.id + '"' + (cur === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>'; };
   if (MODE === 'server') // un seul endroit pour les personnes et les rattachements : les comptes (plus de fiches gestionnaire en double)
-    return '<div class="note g mb8">Un portefeuille regroupe des distributeurs et des partenaires, suivis par un ou plusieurs gestionnaires. Le gestionnaire et les rattachements de chaque structure se choisissent dans <b>Paramètres › Comptes</b> (à la création ou avec « Gérer »).</div>' +
+    return '<div class="note g mb8">Un portefeuille regroupe des distributeurs, des partenaires et des commerciaux BBL, suivis par un ou plusieurs gestionnaires. Il est créé tout seul avec le compte de la gestionnaire. Les rattachements se cochent dans <b>Paramètres › Comptes</b> (à la création ou avec « Gérer »).</div>' +
       '<div class="card"><b class="small">Portefeuilles</b>' + (P.map(function (p) { var g = G.filter(function (u) { return u.pf === p.id && u.status !== 'inactif'; }); var os = ACTORS().filter(function (o) { return o.pf === p.id; });
-        return '<div class="it" style="padding:8px 0"><div style="flex:1"><div class="t">' + esc(p.name) + ' <span class="xs muted">(' + p.id + ')</span></div><div class="xs muted">Gestionnaire(s) : ' + (g.map(function (u) { return esc(u.name); }).join(', ') || '<span style="color:#B83227">aucun</span>') + '</div><div class="xs muted">Structures : ' + (os.map(function (o) { return esc(shortName(o.id)) + ' (' + esc(o.type.toLowerCase()) + ')'; }).join(', ') || 'aucune') + '</div></div></div>'; }).join('') || '<div class="small muted mt8">Aucun portefeuille.</div>') +
+        return '<div class="it" style="padding:8px 0"><div style="flex:1"><div class="t">' + esc(p.name) + ' <span class="xs muted">(' + p.id + ')</span></div><div class="xs muted">Gestionnaire(s) : ' + (g.map(function (u) { return esc(u.name); }).join(', ') || '<span style="color:#B83227">aucun</span>') + '</div><div class="xs muted">Structures : ' + (os.map(function (o) { return esc(shortName(o.id)) + ' (' + esc(o.type.toLowerCase()) + ')'; }).join(', ') || 'aucune') + '</div><div class="xs muted">Commerciaux BBL : ' + (comsOfPf(p.id).map(function (u) { return esc(u.name); }).join(', ') || 'aucun') + '</div></div></div>'; }).join('') || '<div class="small muted mt8">Aucun portefeuille.</div>') +
       '<div class="grid2 mt8"><input id="pf_n" class="inp" placeholder="Nom du nouveau portefeuille (ex. Gagnoa)"><button class="btn line" data-a="pfnew">Créer</button></div></div>' +
       (ACTORS().some(function (o) { return !o.pf; }) ? '<div class="card"><b class="small" style="color:#B83227">Structures sans gestionnaire</b><div class="xs muted mt8">' + ACTORS().filter(function (o) { return !o.pf; }).map(function (o) { return esc(shortName(o.id)); }).join(', ') + '</div><p class="xs muted mt8">Rattachez-les à un gestionnaire dans Comptes › Gérer (ou en créant leur compte).</p></div>' : '') +
       '<button class="btn line" data-a="partab" data-x="acc">Ouvrir les comptes</button>';
@@ -353,7 +354,7 @@ function parPortfolios() {
    Le compte crée lui-même la fiche de la personne ou de la structure : plus de fiche commercial ni de fiche gestionnaire à créer ailleurs. */
 var PERSO_FICHE = { commercial: 'COM', gest: 'GEST', gsenior: 'GSEN' };
 var ROLE_HELP = { manager: 'Périmètre national : administration, validations, comptes.', dg: 'Périmètre national, consultation 360°.', daf: 'Périmètre national : finance, stocks, visibilité (consultation).', rcom: 'Périmètre national : visibilité commerciale.',
-  gsenior: 'Périmètre national : tous les portefeuilles (consultation).', gest: 'Voit le stock de son portefeuille : ses distributeurs et partenaires, et les commerciaux BBL qui les suivent.',
+  gsenior: 'Périmètre national : tous les portefeuilles (consultation).', gest: 'Fournit et suit le stock des distributeurs, partenaires et commerciaux BBL que vous lui rattachez ci-dessous.',
   commercial: 'Supervise l’activité commerciale des distributeurs et partenaires qui lui seront rattachés.', distributeur: 'Rattachement obligatoire à un commercial BBL (supervision) et à un gestionnaire (stock).',
   partenaire: 'Rattachement obligatoire à un commercial BBL (supervision) et à un gestionnaire (stock).', pdv: 'Point de vente déjà enregistré par un commercial lors d’une visite.', cdi: 'Commercial d’un distributeur ou d’un partenaire, créé par sa structure.' };
 var pfName = function (id) { return ((S.portfolios || []).find(function (p) { return p.id === id; }) || {}).name; };
@@ -366,9 +367,25 @@ function cityField(id, label, cur, ch) { return '<div><label class="f" for="' + 
 var comList = function () { return COMS().map(function (u) { return [u.id, u.name + (u.city ? ' · ' + u.city : '') + (u.zone ? ' · ' + u.zone : '')]; }); };
 var gestList = function () { return S.users.filter(function (u) { return u.role === 'GEST' && u.status !== 'inactif'; }).map(function (u) { var n = pfName(u.pf); return [u.id, u.name + ' · ' + (n ? 'portefeuille ' + n : 'sans portefeuille (à attribuer d’abord)'), !n]; }); };
 var pfList = function () { return (S.portfolios || []).map(function (p) { return [p.id, p.name]; }); };
+/* rejoindre un portefeuille existant : on partage alors tout ce qu'il contient */
+var pfShare = function () { return (S.portfolios || []).map(function (p) { return [p.id, 'Partager : ' + p.name + ' (' + (gestsOfPf(p.id).map(function (u) { return u.name; }).join(', ') || 'sans gestionnaire') + ')']; }); };
 function accHasAccount(role, ref) { return (UI.acc || []).some(function (u) { return u.role === role && u.ref === ref; }); }
 function field(id, label, value, attrs) { return '<div><label class="f" for="' + id + '">' + label + '</label><input id="' + id + '" class="inp" value="' + esc(value || '') + '"' + (attrs || '') + '></div>'; }
 function selField(id, label, list, cur, empty, ch) { return '<div><label class="f" for="' + id + '">' + label + '</label><select id="' + id + '" class="inp"' + (ch ? ' data-ch="' + ch + '"' : '') + '>' + optList(list, cur, empty) + '</select></div>'; }
+/* rattachements d'une gestionnaire : liste à cocher des distributeurs, partenaires et commerciaux créés dans le système.
+   pf = portefeuille actuel (cases déjà cochées) ; chaque ligne indique la gestionnaire actuelle, car cocher déplace le rattachement. */
+function linkPick(pf, pre) { // pre : « lk » (nouveau compte) ou « lm » (fiche ouverte par-dessus) — les deux listes peuvent être à l'écran ensemble
+  var row = function (key, name, sub, cur) { var g = cur && cur !== pf ? gestsOfPf(cur).map(function (u) { return u.name; }).join(', ') : '';
+    return '<label class="row lk" for="' + pre + '_' + esc(key) + '"><input type="checkbox" class="lkchk" id="' + pre + '_' + esc(key) + '" data-x="' + esc(key) + '"' + (pf && cur === pf ? ' checked' : '') + '><span style="flex:1;min-width:0"><span class="small">' + esc(name) + '</span><span class="xs muted" style="display:block">' + esc(sub) + (g ? ' · <b>déjà suivi par ' + esc(g) + '</b>' : '') + '</span></span></label>'; };
+  var orgsOf = function (t) { return ACTORS().filter(function (o) { return o.type === t; }).map(function (o) { return row('org:' + o.id, o.name, (o.city || '') + (o.com ? ' · commercial BBL : ' + uname(o.com) : ''), o.pf); }); };
+  var grp = function (t, L, none) { return '<div class="xs muted mt8"><b>' + t + ' (' + L.length + ')</b></div>' + (L.join('') || '<div class="xs muted">' + none + '</div>'); };
+  return '<div class="card flat mt8"><b class="small">Qui rattacher à cette gestionnaire ?</b><p class="xs muted">Cochez une ou plusieurs lignes. Une ligne déjà suivie par quelqu’un d’autre sera déplacée.</p>' +
+    grp('Commerciaux BBL', COMS().map(function (u) { return row('com:' + u.id, u.name, [u.city, u.zone].filter(Boolean).join(' · '), u.pf); }), 'Aucun commercial BBL créé.') +
+    grp('Partenaires', orgsOf('Partenaire'), 'Aucun partenaire créé.') + grp('Distributeurs', orgsOf('Distributeur'), 'Aucun distributeur créé.') + '</div>';
+}
+/* cases dont l'état a changé depuis l'affichage : on n'envoie que les ajouts et les retraits */
+function linkRead(pre) { var r = { orgs: [], coms: [], delOrgs: [], delComs: [], n: 0 };
+  Array.prototype.forEach.call(document.querySelectorAll('.lkchk[id^="' + pre + '_"]'), function (e) { if (e.checked === e.defaultChecked) return; var k = e.dataset.x.split(':'), org_ = k[0] === 'org'; r[e.checked ? (org_ ? 'orgs' : 'coms') : (org_ ? 'delOrgs' : 'delComs')].push(k[1]); r.n++; }); return r; }
 function keepAccF() { var f = UI.accF = UI.accF || { role: 'commercial', ref: 'new' }; Array.prototype.forEach.call(document.querySelectorAll('[id^="ac_"]'), function (e) { f[e.id] = e.value; }); return f; }
 function accountsPage() {
   var A_ = UI.acc; if (!A_) { loadAdmin('acc'); return '<div class="card small muted">Chargement…</div>'; }
@@ -385,10 +402,11 @@ function accNewForm() {
   else if (PERSO_FICHE[role]) {
     var ex = S.users.filter(function (u) { return u.role === PERSO_FICHE[role] && u.status !== 'inactif' && !accHasAccount(role, u.id); }).map(function (u) { return [u.id, 'Fiche existante sans compte : ' + u.name]; });
     h = (ex.length ? selField('ac_ref', 'Personne', [['new', 'Nouvelle personne (fiche créée avec le compte)']].concat(ex), f.ref, null, 'accref') : '');
-    if (f.ref === 'new' || !ex.length) h += '<div class="grid2">' + (role === 'commercial' ? cityField('ac_city', 'Ville', f.ac_city || '') : '') + (role === 'gest' ? selField('ac_pf', 'Portefeuille (obligatoire)', pfList(), f.ac_pf, '— choisir —') : '') +
+    if (f.ref === 'new' || !ex.length) h += '<div class="grid2">' + (role === 'commercial' ? cityField('ac_city', 'Ville', f.ac_city || '') : '') + 
       field('ac_zone', 'Zone de travail (saisie libre)', f.ac_zone, ' placeholder="ex. Yopougon, Abobo"') + field('ac_tel', 'Téléphone', f.ac_tel, ' inputmode="tel"') + '</div>' +
-      (role === 'gest' && !(S.portfolios || []).length ? '<p class="xs mt8" style="color:#B83227">Créez d’abord un portefeuille (Paramètres › Portefeuilles).</p>' : '') +
+      (role === 'gest' && pfList().length ? selField('ac_pf', 'Portefeuille (facultatif)', pfShare(), f.ac_pf, 'Le sien (créé automatiquement)') : '') +
       (role === 'commercial' ? '<p class="xs muted mt8">Il apparaîtra automatiquement dans « Équipe & catalogue » avec ses objectifs mensuels (modifiables dans sa fiche).</p>' : '');
+    if (role === 'gest') h += linkPick((f.ref !== 'new' && (user(f.ref) || {}).pf) || null, 'lk');
   } else if (role === 'distributeur' || role === 'partenaire') {
     var T = role === 'distributeur' ? 'Distributeur' : 'Partenaire';
     var exo = ACTORS().filter(function (o) { return o.type === T && !accHasAccount(role, o.id); }).map(function (o) { return [o.id, 'Structure existante sans compte : ' + shortName(o.id)]; });
@@ -409,12 +427,11 @@ function accSheet() {
   var h = '<h3>' + esc(u.display) + ' <span class="xs muted">(' + esc(u.login) + ')</span></h3><div class="xs muted">' + (ROLE_LBL[u.role] || u.role) + ' · ' + (u.active ? 'actif' : 'désactivé') + ' · dernière connexion ' + (u.lastLogin ? dt(u.lastLogin) : 'jamais') + '</div>' +
     '<div class="card flat mt8 small">' + esc(u.refLabel || '') + '</div>' + field('am_d', 'Nom affiché', u.display);
   if (person || o) h += '<div class="grid2">' + field('am_n', o ? 'Raison sociale' : 'Nom de la fiche', fi.name) + field('am_z', 'Zone de travail (saisie libre)', fi.zone) + field('am_t', 'Téléphone', fi.phone, ' inputmode="tel"') + ((o || u.role === 'commercial') ? cityField('am_c', 'Ville', fi.city) : '') + '</div>';
-  if (u.role === 'gest') h += selField('am_pf', 'Portefeuille', pfList(), fi.pf, '— aucun —');
+  if (u.role === 'gest') h += selField('am_pf', 'Portefeuille', pfList(), fi.pf, '— aucun —') + linkPick(fi.pf || null, 'lm');
   if (o) h += '<div class="card flat mt8"><b class="small">Rattachements (obligatoires)</b><div class="grid2">' + selField('am_com', 'Commercial BBL', comList(), o.com, '— choisir —') + selField('am_gest', 'Gestionnaire', gestList(), (gestsOfPf(o.pf)[0] || {}).id || '', '— choisir —') + '</div>' +
     '<label class="row small mt8" style="gap:8px"><input type="checkbox" id="am_wp"> Transférer aussi ses PDV au nouveau commercial</label></div>';
   if (u.role === 'commercial' && fi.id) { var t = S.targets[fi.id] || {}; h += '<div class="card flat mt8"><b class="small">Objectifs mensuels</b><div class="grid2">' + [['v', 'visites', 'Visites'], ['u', 'uniques', 'PDV uniques'], ['n', 'nouveaux', 'Nouveaux PDV'], ['ca', 'ca', 'CA (F)']].map(function (x) { return field('am_t' + x[0], x[2], t[x[1]] != null ? String(t[x[1]]) : '', ' inputmode="numeric"'); }).join('') + '</div></div>'; }
   if (u.role === 'commercial' && fi.id) { var mine = ACTORS().filter(function (z) { return z.com === fi.id; }); h += '<div class="xs muted mt8">Structures supervisées : ' + (mine.map(function (z) { return esc(shortName(z.id)); }).join(', ') || 'aucune') + '</div>'; }
-  if (u.role === 'gest' && fi.pf) h += '<div class="xs muted mt8">Structures de son portefeuille : ' + (ACTORS().filter(function (z) { return z.pf === fi.pf; }).map(function (z) { return esc(shortName(z.id)); }).join(', ') || 'aucune') + '</div>';
   return h + '<button class="btn gold mt12" data-a="accsave">Enregistrer les modifications</button>' +
     '<div class="grid2 mt12"><button class="btn line sm" style="width:100%" data-a="accupd" data-x="' + u.id + '">Changer le profil</button><button class="btn line sm" style="width:100%" data-a="accpw" data-x="' + u.id + '">Nouveau mot de passe</button>' +
     '<button class="btn line sm" style="width:100%" data-a="acctoggle" data-x="' + u.id + '">' + (u.active ? 'Désactiver' : 'Réactiver') + '</button><button class="btn red sm" style="width:100%" data-a="accdel" data-x="' + u.id + '">Supprimer le compte</button></div>';
@@ -478,10 +495,13 @@ Object.assign(A, {
   accview: function (x) { UI.accView = x; sheet(accSheet); },
   accsave: async function () {
     var u = (UI.acc || []).find(function (z) { return String(z.id) === String(UI.accView); }); if (!u) return; var fi = u.fiche || {}; var o = fi.kind === 'org' ? org(fi.id) : null;
+    var lk = u.role === 'gest' ? linkRead('lm') : { n: 0 }, pfCh = u.role === 'gest' && (val('am_pf') || null) !== (fi.pf || null);
+    if (pfCh && lk.n) return toast('Enregistrez d’abord le changement de portefeuille, puis revenez cocher les rattachements.');
     try {
       if (val('am_d') && val('am_d') !== u.display) await api('admin/users', { action: 'rename', id: u.id, display: val('am_d') });
       if (document.getElementById('am_n') && !(await run('ficheUpdate', { id: fi.id, name: val('am_n'), zone: val('am_z'), phone: val('am_t'), city: document.getElementById('am_c') ? val('am_c') : undefined }, { close: false, silent: true }))) return;
-      if (u.role === 'gest' && (val('am_pf') || null) !== (fi.pf || null) && !(await run('pfAssignGest', { user: fi.id, pf: val('am_pf') || null }, { close: false, silent: true }))) return;
+      if (pfCh && !(await run('pfAssignGest', { user: fi.id, pf: val('am_pf') || null }, { close: false, silent: true }))) return;
+      if (lk.n && !(await run('gestLinks', { user: fi.id, orgs: lk.orgs, coms: lk.coms, delOrgs: lk.delOrgs, delComs: lk.delComs }, { close: false, silent: true }))) return;
       if (o && !(await run('orgLinks', { org: o.id, com: val('am_com'), gest: val('am_gest'), withPdv: !!(document.getElementById('am_wp') || {}).checked }, { close: false, silent: true }))) return;
       if (u.role === 'commercial' && document.getElementById('am_tv') && !(await run('targetsSet', { id: fi.id, visites: val('am_tv'), uniques: val('am_tu'), nouveaux: val('am_tn'), ca: val('am_tca') }, { close: false, silent: true }))) return;
       await accReload(); closeSheet(); toast('Compte mis à jour (journalisé)');
