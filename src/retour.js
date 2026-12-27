@@ -19,6 +19,7 @@ function canBack() { return !!(UI.visit || BACK.stack.length); }
 /* étape précédente de la visite ; false s'il n'y en a pas (la visite démarrée ne revient pas avant son démarrage : l'heure de début est enregistrée) */
 function visitBack() {
   var V = UI.visit;
+  if (!V.started && V.step === 0 && V.nature) { if (V.nature === 'nouveau') keepIdent(); V.nature = null; V.match = null; render(); return true; } // retour au choix nouveau / ancien
   if (V.started ? V.step <= 2 : V.step < 1 || V.direct) return false;
   if (V.step === 4) keepNeeds(); else if (V.step === 5) V.pay = val('v_pay') || V.pay; else if (V.step === 6) V.comment = val('v_com');
   V.step--; if (V.step === 0) { V.pdv = null; V.match = null; }

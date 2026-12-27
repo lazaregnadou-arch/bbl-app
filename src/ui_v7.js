@@ -422,14 +422,19 @@ async function accReload() { try { UI.acc = (await api('admin/users')).users; } 
 
 /* ---------- Commercial BBL : identification du point de vente au début de la visite (nouveau ou déjà enregistré ?) ---------- */
 function keepIdent() { var V = UI.visit; if (!V) return; var I = V.ident = V.ident || {}; [['name', 'vi_n'], ['tel', 'vi_t'], ['type', 'vi_ty'], ['classe', 'vi_cl'], ['city', 'vi_ci'], ['commune', 'vi_co'], ['org', 'vi_o']].forEach(function (x) { var e = document.getElementById(x[1]); if (e) I[x[0]] = e.value; }); var a = document.getElementById('vi_alc'); if (a) I.alc = a.checked; return I; }
+/* première question de la visite : nouveau ou ancien point de vente */
+function visitNature(V) {
+  return '<div class="card"><b>Ce point de vente est :</b><div class="grid2 mt8">' + [['nouveau', 'Nouveau PDV', 'jamais enregistré'], ['ancien', 'Ancien PDV', 'déjà dans ma liste']].map(function (x) {
+    return '<button class="opt ' + (V.nature === x[0] ? 'on' : '') + '" data-a="vnature" data-x="' + x[0] + '" aria-pressed="' + (V.nature === x[0]) + '" style="justify-content:center;text-align:center"><span><b>' + x[1] + '</b><br><span class="xs muted">' + x[2] + '</span></span></button>'; }).join('') + '</div></div>';
+}
 function visitIdent(V) {
   var I = V.ident || {}; var g = V.gps; var me = user(S.session.com) || {}; var mine = S.orgs.filter(function (o) { return o.com === me.id; }).concat(S.orgs.filter(function (o) { return o.type === 'BBL'; })); // ses structures, puis BBL en direct (toujours possible)
-  var h = '<div class="card"><b class="small">Identifier le point de vente</b><p class="xs muted">Photo de la façade, position, nom et téléphone : l’application reconnaît un PDV déjà enregistré, sinon elle le crée.</p>' +
+  var h = '<div class="card"><b class="small">Nouveau point de vente</b><p class="xs muted">Photo de la façade, nom et téléphone. L’application vérifie d’abord qu’il n’est pas déjà enregistré, puis vous le créez.</p>' +
     '<label class="photo-drop mt8" style="' + (V.photo ? 'padding:8px' : '') + '">' + (V.photo ? '<img src="' + V.photo + '" alt="Photo du point de vente" style="width:100%;height:auto;border-radius:12px;border:0">' : '<div>' + ic('cam', 36) + '</div><b>Photo de la façade</b>') + '<input type="file" accept="image/*" capture="environment" class="hide" data-ch="vidphoto"></label>' +
     '<div class="row between mt8"><span class="small">Position GPS</span><b class="small">' + (!g ? '<span class="pulse">capture en cours…</span>' : g.err ? '<span style="color:#B83227">' + esc(g.err) + '</span>' : '±' + g.acc + ' m' + (g.demo ? ' (simulé)' : '')) + '</b></div>' +
     '<div class="grid2">' + field('vi_n', 'Nom du point de vente', I.name, ' placeholder="ex. Maquis Le Baobab"') + field('vi_t', 'Téléphone du responsable', I.tel, ' inputmode="tel" placeholder="07 00 00 00 00"') + '</div>' +
     (DEMO() && !V.photo ? '<button class="xs muted mt8" data-a="vidfake">Utiliser une photo fictive (démonstration)</button>' : '') +
-    '<button class="btn gold mt12" data-a="vident">Rechercher ce point de vente</button></div>';
+    '<button class="btn gold mt12" data-a="vident">Continuer</button></div>';
   var M = V.match; if (!M) return h;
   var sure = M.filter(function (c) { return c.level === 'sûr'; }), poss = M.filter(function (c) { return c.level === 'possible'; });
   var line = function (c, btn) { return '<div class="it"><div style="flex:1"><div class="t">' + esc(c.name) + '</div><div class="xs muted">' + esc(c.code + ' · ' + (c.commune || '')) + ' · ' + esc(c.reasons.join(', ')) + (c.mine ? '' : ' · <b>suivi par un autre commercial BBL</b>') + '</div></div>' + (btn && c.mine ? '<button class="chip g" data-a="vuse" data-x="' + c.id + '">C’est lui</button>' : '') + '</div>'; };
@@ -438,7 +443,7 @@ function visitIdent(V) {
   if (poss.length && !V.forceNew) return h + '<div class="card" style="border-color:#E59A12"><b class="small">Est-ce l’un de ces points de vente ?</b><div class="list">' + poss.map(function (c) { return line(c, true); }).join('') + '</div><button class="btn line mt8" data-a="vnew">Non, c’est un nouveau point de vente</button></div>';
   // aucune correspondance (ou confirmé nouveau) : création pendant la visite
   var city = I.city || me.city || 'Abidjan';
-  return h + '<div class="card"><b class="small">Nouveau point de vente</b><p class="xs muted">Aucun PDV enregistré ne correspond' + (V.forceNew ? ' (ressemblance écartée par vous, journalisé)' : '') + '. Complétez puis continuez la visite.</p>' +
+  return h + '<div class="card"><b class="small">Compléter la fiche</b><p class="xs muted">Aucun PDV enregistré ne correspond' + (V.forceNew ? ' (ressemblance écartée par vous, journalisé)' : '') + '. Complétez puis continuez la visite.</p>' +
     '<div class="grid2">' + selField('vi_ty', 'Type', PDV_TYPES.map(function (t) { return [t, t]; }), I.type || 'Boutique') + selField('vi_cl', 'Classe', [['A', 'A'], ['B', 'B'], ['C', 'C']], I.classe || 'C') +
     cityField('vi_ci', 'Ville', city) + field('vi_co', 'Commune / quartier', I.commune, ' list="vi_coms"') + '</div><datalist id="vi_coms">' + (city === 'Abidjan' ? COMMUNES : [city]).map(function (c) { return '<option value="' + c + '">'; }).join('') + '</datalist>' +
     selField('vi_o', 'Livré par (distributeur ou partenaire)', mine.map(function (o) { return [o.id, o.type === 'BBL' ? 'BBL Energy (livraison directe)' : o.name]; }), I.org || mine[0].id) +

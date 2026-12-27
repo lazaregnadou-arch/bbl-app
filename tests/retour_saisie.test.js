@@ -8,7 +8,7 @@ const vm = require('node:vm');
 function load(visit) {
   const nop = () => { }; const vals = {};
   const ctx = { document: { addEventListener: nop, getElementById: () => null }, window: { addEventListener: nop, scrollTo: nop }, history: { state: null, replaceState: nop, pushState: nop },
-    UI: { com: 'home', visit, sell: { lines: {} }, po: {} }, ME: null, MODE: 'local', render: nop, renderKeep: nop, saveLocal: nop, keepNeeds: () => { ctx.needsKept = true; }, val: k => vals[k] || '', vals, asked: 0, answer: false, msgs: [],
+    UI: { com: 'home', visit, sell: { lines: {} }, po: {} }, ME: null, MODE: 'local', render: nop, renderKeep: nop, saveLocal: nop, keepIdent: nop, keepNeeds: () => { ctx.needsKept = true; }, val: k => vals[k] || '', vals, asked: 0, answer: false, msgs: [],
     toast: m => ctx.msgs.push(m), esc: s => String(s), A: { vcancel: () => { ctx.UI.visit = null; } } };
   ctx.confirm = () => { ctx.asked++; return ctx.answer; };
   vm.createContext(ctx); for (const f of ['saisie.js', 'retour.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'), ctx); return ctx;
@@ -32,4 +32,8 @@ test('quantité tapée : prise telle quelle, ramenée au stock disponible avec u
   assert.equal(c.setQty('vqty', 'A', '500', 800), 500); assert.equal(c.UI.visit.lines.A, 500); assert.equal(c.msgs.length, 0);
   assert.equal(c.setQty('sqty', 'A', '500', 120), 120); assert.match(c.msgs[0], /Stock disponible : 120/);
   assert.equal(c.setQty('poqty', 'A', '', 10), 0); assert.equal(c.setQty('vdq', 'S', '-3a', 9), 3); assert.equal(c.UI.visit.vis.items.S, 3);
+});
+
+test('retour depuis « Nouveau PDV » ou « Ancien PDV » : revient à la question, puis quitte', () => {
+  for (const nature of ['nouveau', 'ancien']) { const c = load({ step: 0, nature }); c.backStep(); assert.equal(c.UI.visit.step, 0); assert.equal(c.UI.visit.nature, null); c.backStep(); assert.equal(c.UI.visit, null); }
 });
