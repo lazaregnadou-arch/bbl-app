@@ -284,16 +284,21 @@ function bars(data, h, opt) {
 var gauge = function (v, lbl) { return '<div><div class="row between small"><span>' + lbl + '</span><b>' + v + ' %</b></div><div class="bar mt8"><i style="width:' + Math.min(100, Math.max(0, v)) + '%;background:' + (v >= 100 ? '#1D1D22' : v >= 80 ? '#E59A12' : '#B83227') + '"></i></div></div>'; };
 
 /* ============ Mouvements, validations, défectueux ============ */
-var ST_CHIP = { 'en attente': 'y', 'approuvé': 'g', 'en transit': 'k', 'litige': 'r', 'refusé': 'r', 'annulé': 'n', 'clôturé': '' };
+var ST_CHIP = { 'en attente': 'or', 'approuvé': 'g', 'en transit': 'k', 'litige': 'r', 'refusé': 'r', 'annulé': 'n', 'clôturé': 'ok' };
+/* statut affiché : orange tant que quelqu'un doit valider ou confirmer, vert quand c'est fait */
+function mvChip(m) {
+  var t = m.type === T_ENTRY ? { 'en attente': 'en attente de validation', 'clôturé': 'validé' }[m.status] : m.hand ? { 'approuvé': 'réception à confirmer', 'clôturé': 'réception confirmée', 'refusé': 'réception rejetée' }[m.status] : null;
+  return '<span class="chip ' + (handWait(m) ? 'or' : ST_CHIP[m.status] || '') + '">' + (t || m.status) + '</span>';
+}
 var mvLines = function (m) { return m.lines.map(function (l) { return m.type === T_ADJ ? P(l.sku).short + ' : ' + packs(l.before, l.sku) + ' → ' + packs(l.counted, l.sku) + ' compté' : P(l.sku).short + ' ' + packs(l.units, l.sku) + (l.received != null && l.received !== l.units ? ' (reçu ' + packs(l.received, l.sku) + ')' : ''); }).join(' · '); };
-var canValidate = function (m) { return ROLE() === 'manager' || (!!m && ROLE() === 'gest' && m.from === myLoc() && m.type !== T_ADJ); }; // la gestionnaire valide les demandes adressées à son stock
+var canValidate = function (m) { return ROLE() === 'manager' || (!!m && canDecide(MODE === 'server' ? { role: ME.role, ref: ME.ref } : localActor(), m)); }; // même règle que le serveur
 var myLoc = function () { return actorLoc(MODE === 'server' ? { role: ME.role, ref: ME.ref } : localActor()); };
 function moveRow(m, opts) {
   opts = opts || {}; var age = Math.max(1, Math.round((now() - m.ts) / HOUR));
   return '<div class="it" style="align-items:flex-start">' + (opts.check ? '<input type="checkbox" class="mvchk" aria-label="Sélectionner ' + m.id + '" data-x="' + m.id + '" ' + (UI.sel && UI.sel[m.id] ? 'checked' : '') + ' data-ch="mvsel" style="margin-top:4px;width:18px;height:18px">' : '') +
     '<div style="flex:1;cursor:pointer" data-a="mvsheet" data-x="' + m.id + '"><div class="t">' + (m.urgent ? '<span class="chip r" style="padding:1px 6px">URGENT</span> ' : '') + esc(m.type) + '</div>' +
     '<div class="xs muted">' + m.id + ' · ' + esc(locName(m.from)) + ' → ' + esc(m.to === m.from ? 'même stock' : locName(m.to)) + '</div><div class="xs">' + mvLines(m) + '</div><div class="xs muted">demandé par ' + esc(m.by) + ' · il y a ' + (age < 48 ? age + ' h' : Math.round(age / 24) + ' j') + '</div></div>' +
-    '<span class="chip ' + (ST_CHIP[m.status] || '') + '">' + m.status + '</span></div>';
+    mvChip(m) + '</div>';
 }
 function moveSheet(id) {
   var m = S.moves.find(function (x) { return x.id === id; }); if (!m) return '<h3>Mouvement introuvable</h3><p class="small muted">Il a peut-être été modifié entre-temps.</p>';
@@ -301,25 +306,34 @@ function moveSheet(id) {
   var mine = myLoc() === m.from || myLoc() === m.to;
   var credit = '';
   if (m.status === 'en attente' && m.to.indexOf('org:') === 0 && m.price && canValidate(m)) { var o = m.to.slice(4), c = contractOf(o); if (c) { var after = confiedOf(o) + dueOf(o) + v; credit = '<div class="note mt8' + (after > c.credit ? '" style="background:#FBE9E7;border-color:#B83227' : ' g') + '">Crédit après opération : <b>' + fmtM(after) + ' F</b> / plafond ' + fmtM(c.credit) + ' F' + (after > c.credit ? ' — <b>dépassement</b>' : '') + '</div>'; } }
-  return '<h3>' + esc(m.type) + '</h3><div class="row wrap" style="gap:6px"><span class="chip ' + (ST_CHIP[m.status] || '') + '">' + m.status + '</span><span class="chip n">' + m.id + '</span>' + (m.urgent ? '<span class="chip r">urgent</span>' : '') + '</div>' +
+  return '<h3>' + esc(m.type) + '</h3><div class="row wrap" style="gap:6px">' + mvChip(m) + '<span class="chip n">' + m.id + '</span>' + (m.urgent ? '<span class="chip r">urgent</span>' : '') + '</div>' +
     '<table class="tbl mt12"><tr><td class="muted">Expéditeur</td><td>' + esc(locName(m.from)) + '</td></tr><tr><td class="muted">Destinataire</td><td>' + esc(locName(m.to)) + '</td></tr>' +
     '<tr><td class="muted">Date et heure</td><td>' + dt(m.ts) + '</td></tr><tr><td class="muted">Produits</td><td>' + mvLines(m) + '</td></tr>' +
     (m.docRef ? '<tr><td class="muted">Document</td><td>' + esc(m.docRef) + '</td></tr>' : '') +
     (m.price && m.to.indexOf('org:') === 0 && contractOf(m.to.slice(4)) ? '<tr><td class="muted">Contrat applicable</td><td>' + contractOf(m.to.slice(4)).id + ' · ' + m.lines.map(function (l) { return P(l.sku).short + ' ' + fmt(m.price[l.sku]) + '/pk'; }).join(' · ') + '</td></tr>' : '') +
-    '<tr><td class="muted">' + (m.from.indexOf('gst:') === 0 ? 'Validé par' : 'Manager validateur') + '</td><td>' + esc(m.validator || '— en attente') + '</td></tr>' + (m.type !== T_ADJ ? '<tr><td class="muted">Valeur</td><td>' + fmt(v) + (m.price ? ' (prix du contrat)' : '') + '</td></tr>' : '') +
+    '<tr><td class="muted">' + (m.from.indexOf('gst:') === 0 || m.hand || m.type === T_ENTRY ? 'Validé par' : 'Manager validateur') + '</td><td>' + esc(m.validator || '— en attente') + '</td></tr>' + (m.type !== T_ADJ ? '<tr><td class="muted">Valeur</td><td>' + fmt(v) + (m.price ? ' (prix du contrat)' : '') + '</td></tr>' : '') +
     (m.sale ? '<tr><td class="muted">Vente liée</td><td>' + m.sale + '</td></tr>' : '') + (m.note ? '<tr><td class="muted">Motif</td><td>' + esc(m.note) + '</td></tr>' : '') + (m.reason ? '<tr><td class="muted">Motif du refus / annulation</td><td>' + esc(m.reason) + '</td></tr>' : '') + '</table>' + credit +
     '<div class="sec-t">Historique de validation</div><div class="list">' + (m.hist || []).map(function (h) { return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + esc(h.what) + '<div class="xs muted">' + dt(h.ts) + ' · ' + esc(h.who) + '</div></div></div>'; }).join('') + '</div>' +
     (m.status === 'en attente' ? (canValidate(m) ? '<label class="f" for="mv_r">Motif (obligatoire en cas de refus)</label><input id="mv_r" class="inp" placeholder="Ex. stock à réserver pour un autre client">' +
       '<div class="grid2 mt12"><button class="btn line" data-a="mvrefuse" data-x="' + m.id + '">Refuser</button><button class="btn gold" data-a="mvok" data-x="' + m.id + '">Approuver</button></div>' :
-      '<div class="note mt12">Validation réservée ' + (m.from.indexOf('gst:') === 0 ? 'à la gestionnaire (' + esc(uname(m.from.slice(4))) + ')' : 'exclusivement au manager BBL compétent') + '.</div>' + (mine ? '<button class="btn line mt8" data-a="mvcancel" data-x="' + m.id + '">Annuler ma demande</button>' : '')) : '') +
+      '<div class="note mt12">Validation réservée ' + (m.from.indexOf('gst:') === 0 ? 'à la gestionnaire (' + esc(uname(m.from.slice(4))) + ')' : m.type === T_ENTRY ? 'au DG et au DCM' : m.from === 'dir' && m.type !== T_ADJ ? 'à la gestionnaire senior et au DCM' : 'exclusivement au manager BBL compétent') + '.</div>' + (mine ? '<button class="btn line mt8" data-a="mvcancel" data-x="' + m.id + '">Annuler ma demande</button>' : '')) : '') +
+    (handWait(m) ? (myLoc() === m.to && ROLE() !== 'cdi' ? handCard(m, 'sh') : '<div class="note mt12">Le stock est réservé. ' + esc(locName(m.to)) + ' doit confirmer ou rejeter la réception physique ; votre stock n’est débité qu’après sa confirmation.</div>' + (myLoc() === m.from ? '<button class="btn line mt8" data-a="mvcancel" data-x="' + m.id + '">Annuler cet envoi</button>' : '')) : '') +
     (m.status === 'litige' && canValidate() ? '<div class="note mt12" style="background:#FBE9E7;border-color:#B83227">Écart de ' + fmtN(m.gap / PK) + ' pack(s) entre expédié et reçu. Aucune correction sans votre décision.' + (m.sale ? ' En cas de perte, la vente liée est réduite d’autant.' : '') + '</div>' +
       '<div class="grid2 mt8"><button class="btn line sm" style="width:100%" data-a="litok" data-x="' + m.id + '|perte">Constater la perte</button><button class="btn sm" style="width:100%" data-a="litok" data-x="' + m.id + '|retrouvé">Quantité retrouvée</button></div>' : '');
 }
+/* remise directe : le destinataire compte, puis confirme la totalité ou rejette avec un motif */
+function handCard(m, pre) {
+  return '<div class="card" style="border:2px solid #E07B00"><div class="row between"><b>📦 Stock à réceptionner</b>' + mvChip(m) + '</div><div class="xs muted">' + m.id + ' · envoyé par ' + esc(locName(m.from)) + ' le ' + dt(m.appTs) + '</div>' +
+    '<div class="list mt8">' + m.lines.map(function (l) { return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + P(l.sku).short + '</div><b class="small">' + packs(l.units, l.sku) + '</b></div>'; }).join('') + '</div>' +
+    '<p class="xs muted mt8">Comptez la marchandise avant de confirmer. Si la quantité est différente ou s’il manque un produit, rejetez : l’envoi sera refait.</p>' +
+    '<label class="f" for="' + pre + '_r_' + m.id + '">Motif (obligatoire pour rejeter)</label><input id="' + pre + '_r_' + m.id + '" class="inp" placeholder="Ex. 10 paquets manquants">' +
+    '<div class="grid2 mt12"><button class="btn line" data-a="handno" data-x="' + m.id + '|' + pre + '">Rejeter</button><button class="btn gold" data-a="handok" data-x="' + m.id + '">Confirmer la réception</button></div></div>';
+}
 /* actions possibles pour l'acteur connecté : expédier ce qu'il détient, réceptionner ce qu'il attend */
 function myMoveCards(loc) {
-  var toShip = S.moves.filter(function (m) { return m.from === loc && m.status === 'approuvé'; });
+  var toShip = S.moves.filter(function (m) { return m.from === loc && m.status === 'approuvé' && !m.hand; });
   var toRec = S.moves.filter(function (m) { return m.status === 'en transit' && (m.to === loc || (m.from === loc && isPdvLoc(m.to) && !(pdv(m.to) || {}).connected)); });
-  return toRec.map(function (m) { return '<div class="card" style="border:2px solid var(--gold)"><div class="row between"><b>📦 ' + (isPdvLoc(m.to) ? 'Livraison PDV à constater' : 'À réceptionner') + '</b><span class="chip k">en transit</span></div>' +
+  return (ROLE() === 'cdi' ? [] : S.moves.filter(function (m) { return m.to === loc && handWait(m); })).map(function (m) { return handCard(m, 'hc'); }).join('') + toRec.map(function (m) { return '<div class="card" style="border:2px solid var(--gold)"><div class="row between"><b>📦 ' + (isPdvLoc(m.to) ? 'Livraison PDV à constater' : 'À réceptionner') + '</b><span class="chip k">en transit</span></div>' +
     '<div class="xs muted">' + m.id + ' · ' + esc(m.type) + ' · ' + (m.from === 'ext' ? 'approuvé' : 'expédié') + ' le ' + dt(m.shipTs) + (isPdvLoc(m.to) ? ' · ' + esc(locName(m.to)) : '') + (m.docRef ? ' · ' + esc(m.docRef) : '') + '</div>' +
     '<div class="list mt8">' + m.lines.map(function (l, i) { return '<div class="it" style="padding:6px 0"><label class="small" style="flex:1" for="rc_' + m.id + '_' + i + '">' + P(l.sku).short + ' · attendu ' + packs(l.units, l.sku) + '</label><input class="inp" style="width:80px;padding:7px" inputmode="numeric" id="rc_' + m.id + '_' + i + '" value="' + (l.units / P(l.sku).upp) + '"> <span class="xs muted">pk</span></div>'; }).join('') + '</div>' +
     '<button class="btn gold mt8" data-a="receive" data-x="' + m.id + '">Confirmer la quantité reçue</button><p class="xs muted mt8">Comptez avant de confirmer. Un écart ouvre automatiquement un dossier de litige chez le manager.</p></div>'; }).join('') +
@@ -328,8 +342,8 @@ function myMoveCards(loc) {
     '<button class="btn mt8" data-a="ship" data-x="' + m.id + '">Expédier (débit du stock et mise en transit)</button></div>'; }).join('');
 }
 function myRequests(loc) {
-  var L = S.moves.filter(function (m) { return (m.from === loc || m.to === loc) && ['en attente', 'refusé', 'litige', 'annulé'].indexOf(m.status) >= 0 && now() - m.ts < 30 * DAY
-    && !(loc.indexOf('gst:') === 0 && m.from === loc && m.status === 'en attente' && m.type !== T_ADJ); }) // gestionnaire : déjà dans « Demandes à traiter ».sort(function (a, b) { return b.ts - a.ts; });
+  var L = S.moves.filter(function (m) { return (m.from === loc || m.to === loc) && (['en attente', 'refusé', 'litige', 'annulé'].indexOf(m.status) >= 0 || (handWait(m) && m.from === loc)) && now() - m.ts < 30 * DAY
+    && !((loc.indexOf('gst:') === 0 || loc === 'dir') && m.from === loc && m.status === 'en attente' && m.type !== T_ADJ); }).sort(function (a, b) { return b.ts - a.ts; }); // gestionnaires : demandes reçues déjà dans « Demandes à traiter »
   return L.length ? '<div class="sec-t">Mes demandes de mouvement</div><div class="card list">' + L.slice(0, 8).map(function (m) { return moveRow(m); }).join('') + '</div>' : '';
 }
 function stockStates(loc) {
@@ -344,7 +358,7 @@ function exportMoves(L) { csv('mouvements', [['Référence', 'Date', 'Type', 'Ex
 /* ---------- Espace manager : Validations de stock ---------- */
 function mVal() {
   var P_ = S.moves.filter(function (m) { return m.status === 'en attente'; }).sort(function (a, b) { return b.urgent - a.urgent || a.ts - b.ts; });
-  var tr = S.moves.filter(function (m) { return m.status === 'en transit'; }), late = tr.filter(function (m) { return now() - m.shipTs > 24 * HOUR; }), lit = S.moves.filter(function (m) { return m.status === 'litige'; });
+  var tr = S.moves.filter(function (m) { return m.status === 'en transit'; }), late = S.moves.filter(function (m) { return (m.status === 'en transit' && now() - m.shipTs > 24 * HOUR) || (handWait(m) && now() - m.appTs > 24 * HOUR); }), lit = S.moves.filter(function (m) { return m.status === 'litige'; });
   var defs = S.defects.filter(function (d) { return d.status === 'en quarantaine'; }), adj = P_.filter(function (m) { return m.type === T_ADJ; });
   var nSel = P_.filter(function (m) { return UI.sel && UI.sel[m.id]; }).length;
   var k = [['En attente', P_.length, 'y'], ['Urgentes', P_.filter(function (m) { return m.urgent; }).length, 'r'], ['En transit', tr.length, ''], ['Réceptions non confirmées', late.length, 'y'], ['Litiges', lit.length, 'r'], ['Défectueux à traiter', defs.length, 'y'], ['Ajustements', adj.length, '']];
@@ -355,6 +369,7 @@ function mVal() {
     (canValidate() && P_.length ? '<button class="btn gold" data-a="mvbatch" ' + (nSel ? '' : 'disabled') + '>Approuver la sélection (' + nSel + ')</button><p class="xs muted mt8">Validation groupée : chaque mouvement est contrôlé et conserve son propre historique ; un mouvement bloqué n’empêche pas les autres.</p>' : '') +
     (lit.length ? '<div class="sec-t">Litiges de quantité</div><div class="card list">' + lit.map(function (m) { return moveRow(m); }).join('') + '</div>' : '') +
     (defs.length ? '<div class="sec-t">Déclarations de produits défectueux</div><div class="card list">' + defs.map(defRow).join('') + '</div>' : '') +
+    '<div class="sec-t">Réceptions à confirmer par le destinataire</div><div class="card list">' + (S.moves.filter(handWait).sort(function (a, b) { return a.appTs - b.appTs; }).map(function (m) { return moveRow(m); }).join('') || '<div class="small muted">Aucune</div>') + '</div>' +
     '<div class="sec-t">En transit</div><div class="card list">' + (tr.map(function (m) { return moveRow(m); }).join('') || '<div class="small muted">Aucun</div>') + '</div>' +
     myMoveCards('dir') +
     '<div class="sec-t">Historique récent</div><div class="card list">' + S.moves.filter(function (m) { return ['clôturé', 'refusé', 'annulé'].indexOf(m.status) >= 0; }).sort(function (a, b) { return b.ts - a.ts; }).slice(0, 8).map(function (m) { return moveRow(m); }).join('') + '</div>' +
@@ -417,8 +432,10 @@ function mDef() {
     '<div class="grid2"><button class="btn line" data-a="dfform" data-x="dir">Déclarer au dépôt BBL</button><button class="btn line" data-a="csvdef">Exporter (CSV)</button></div>';
 }
 /* ---------- Demande de mouvement ---------- */
+var gestStocks = function () { return S.users.filter(function (u) { return u.role === 'GEST' && u.status !== 'inactif'; }).map(function (u) { return 'gst:' + u.id; }); };
 function reqOptions(loc) {
   var L = [], o = loc.indexOf('org:') === 0 ? org(loc.slice(4)) : null;
+  if (loc === 'dir' && ROLE() === 'gsenior') { L.push(['BBL → Gestionnaire', 'dir', gestStocks(), null]); L.push([T_ENTRY, 'ext', ['dir'], T_ENTRY]); L.push([T_ADJ, 'dir', ['dir'], T_ADJ]); return L.filter(function (x) { return x[2].length; }); }
   if (loc === 'dir') { L.push(['BBL → Gestionnaire', 'dir', S.users.filter(function (u) { return u.role === 'GEST' && u.status !== 'inactif' && u.pf; }).map(function (u) { return 'gst:' + u.id; }), null]); L.push(['BBL → Commercial', 'dir', COMS().map(function (u) { return 'com:' + u.id; }), null]); L.push(['BBL → Partenaire / Distributeur', 'dir', ACTORS().map(function (a) { return 'org:' + a.id; }), null]);
     L.push([T_ENTRY, 'ext', ['dir'], T_ENTRY]); L.push([T_ADJ, 'dir', ['dir'], T_ADJ]); return L; }
   if (loc.indexOf('gst:') === 0) { // la gestionnaire : reçoit du Dépôt BBL, approvisionne son portefeuille
@@ -435,19 +452,20 @@ function reqOptions(loc) {
 }
 function reqSheet() {
   var f = UI.rq; var types = f.opts; var t = types.find(function (x) { return x[0] === f.kind; }) || types[0];
-  var src = t[1], dst = t[2], isAdj = t[3] === T_ADJ, isEntry = t[3] === T_ENTRY;
-  return '<h3>Demande de mouvement de stock</h3><label class="f" for="rq_kind">Type de mouvement</label><select id="rq_kind" class="inp" data-ch="rqkind">' + types.map(function (x) { return '<option value="' + esc(x[0]) + '" ' + (x[0] === t[0] ? 'selected' : '') + '>' + esc(x[0]) + '</option>'; }).join('') + '</select>' +
+  var src = t[1], dst = t[2], isAdj = t[3] === T_ADJ, isEntry = t[3] === T_ENTRY, own = src === myLoc() && (ROLE() === 'gest' || ROLE() === 'gsenior') && !isAdj; // envoi décidé par l'expéditrice elle-même
+  return '<h3>' + (isEntry ? 'Entrée de stock' : own ? 'Approvisionner' : 'Demande de mouvement de stock') + '</h3><label class="f" for="rq_kind">Type de mouvement</label><select id="rq_kind" class="inp" data-ch="rqkind">' + types.map(function (x) { return '<option value="' + esc(x[0]) + '" ' + (x[0] === t[0] ? 'selected' : '') + '>' + esc(x[0]) + '</option>'; }).join('') + '</select>' +
     (dst.length > 1 ? '<label class="f" for="rq_to">Destinataire</label><select id="rq_to" class="inp">' + dst.map(function (d) { return '<option value="' + d + '">' + esc(locName(d)) + '</option>'; }).join('') + '</select>' : '<input type="hidden" id="rq_to" value="' + dst[0] + '"><div class="small mt8">' + esc(locName(src)) + ' → <b>' + esc(locName(dst[0])) + '</b></div>') +
     '<div class="xs muted mt8">' + (isAdj ? 'Saisissez la quantité <b>comptée</b> (packs) uniquement pour les produits à corriger.' : 'Quantités en packs.') + '</div>' +
     PRODUCTS.map(function (p) { return '<div class="row between" style="padding:4px 0"><label class="small" for="rq_' + p.sku + '">' + p.short + ' <span class="xs muted">' + (isAdj ? 'système ' + packs(stockOf(src)[p.sku] || 0, p.sku) : isEntry || (src.indexOf('gst:') === 0 && src !== myLoc()) ? '' : 'dispo ' + Math.floor(avail(src, p.sku) / p.upp) + ' pk') + '</span></label><input class="inp" style="width:84px;padding:8px" inputmode="numeric" id="rq_' + p.sku + '" placeholder="' + (isAdj ? 'compté' : '0') + '"></div>'; }).join('') +
     (isEntry ? '<label class="f" for="rq_doc">N° bon de livraison / bon de production (obligatoire)</label><input id="rq_doc" class="inp" placeholder="Ex. BL-2026-0153">' : '') +
     (isAdj || t[3] === T_RET || isEntry ? '<label class="f" for="rq_note">Motif' + (isAdj ? ' (obligatoire)' : '') + '</label><input id="rq_note" class="inp" placeholder="' + (t[3] === T_RET ? 'Ex. invendus' : isEntry ? 'Ex. production du jour' : 'Ex. inventaire physique') + '">' : '') +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="rq_urg"> Demande urgente</label>' +
-    '<div class="note mt8">' + (isEntry ? 'Après approbation, le stock du dépôt n’augmente qu’à la réception et au comptage physique.'
-      : src === myLoc() && src.indexOf('gst:') === 0 && !isAdj ? 'Vous décidez de cet envoi : le stock est réservé tout de suite, puis vous l’expédiez ; le destinataire confirme la réception.'
+    '<div class="note mt8">' + (isEntry ? 'Comptez la marchandise avant de saisir. Le DG et le DCM sont prévenus ; le stock est crédité dès que l’un des deux valide.'
+      : own ? 'Le stock est réservé tout de suite. Le destinataire est prévenu : votre stock est débité et le sien crédité quand il confirme la réception physique. S’il rejette, le stock vous revient.'
+      : src === 'dir' && ROLE() !== 'manager' && !isAdj ? 'La demande sera transmise à la gestionnaire senior et au DCM. Aucune sortie de marchandise avant accord.'
       : src.indexOf('gst:') === 0 ? 'La demande sera transmise à votre gestionnaire (' + esc(uname(src.slice(4))) + '). Aucune sortie de marchandise avant son accord.'
       : 'La demande sera transmise au manager BBL. Aucune sortie de marchandise avant son approbation.') + '</div>' +
-    '<button class="btn gold mt12" data-a="rqgo">' + (src === myLoc() && src.indexOf('gst:') === 0 && !isAdj && t[3] !== T_RET ? 'Enregistrer l’envoi' : 'Envoyer la demande') + '</button>';
+    '<button class="btn gold mt12" data-a="rqgo">' + (isEntry ? 'Envoyer à la validation' : own ? 'Enregistrer l’envoi' : 'Envoyer la demande') + '</button>';
 }
 
 /* ============ Espace Manager (administration + supervision) ============ */
@@ -610,8 +628,8 @@ function mStock() { return demandAdmin() + mStockList(); }
 function mStockList() {
   var locs = ['dir'].concat(S.users.filter(function (u) { return u.role === 'GEST' && u.status !== 'inactif'; }).map(function (u) { return 'gst:' + u.id; })).concat(COMS().map(function (u) { return 'com:' + u.id; })).concat(ACTORS().map(function (o) { return 'org:' + o.id; }));
   return '<div class="card" style="background:var(--green);color:#fff"><div class="xs" style="color:var(--gold);font-weight:600">STOCK DÉPÔT DIRECTION</div><div class="pop" style="font-size:26px;font-weight:700">' + fmtN(totalUnits('dir') / PK) + ' packs</div><div class="xs" style="color:#C9C6BE">valeur au prix de cession ' + fmtM(stockValue('dir')) + ' F</div>' +
-    '<div class="grid2 mt12"><button class="btn gold sm" style="width:100%" data-a="rqform" data-x="dir">Sortie / transfert</button><button class="btn sm" style="width:100%;background:rgba(255,255,255,.14)" data-a="rqform" data-x="dir|' + T_ENTRY + '">Entrée usine / fournisseur</button></div><div class="xs mt8" style="color:#C9C6BE">Toute sortie du dépôt passe par une demande validée ; toute entrée est comptée à la réception.</div></div>' +
-    stockStates('dir') + myMoveCards('dir') +
+    (ROLE() !== 'manager' ? '</div>' : '<div class="grid2 mt12"><button class="btn gold sm" style="width:100%" data-a="rqform" data-x="dir">Sortie / transfert</button><button class="btn sm" style="width:100%;background:rgba(255,255,255,.14)" data-a="rqform" data-x="dir|' + T_ENTRY + '">Entrée usine / fournisseur</button></div><div class="xs mt8" style="color:#C9C6BE">Toute sortie du dépôt passe par une demande validée ; toute entrée est validée par le DG ou le DCM.</div></div>') +
+    stockStates('dir') + (ROLE() === 'manager' ? myMoveCards('dir') : '') +
     '<div class="sec-t">Stocks du réseau</div><div class="card list">' + locs.map(function (l) { var z = PRODUCTS.filter(function (p) { return avail(l, p.sku) / p.upp < S.params.lowPacks; }).length; var q = sumKey('quar', l), li = sumKey('lit', l);
       return '<div class="it" data-a="stockdetail" data-x="' + l + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(l.indexOf('org:') === 0 ? shortName(l.slice(4)) : locName(l)) + '</div><div class="xs muted">' + fmtN(totalUnits(l) / PK) + ' pk' + (l.indexOf('org:') === 0 ? ' · confié ' + fmtM(confiedOf(l.slice(4))) + ' F' : '') + (q ? ' · ' + fmtN(q / PK) + ' pk en quarantaine' : '') + (li ? ' · ' + fmtN(li / PK) + ' pk en litige' : '') + '</div></div>' + (z ? '<span class="chip y">' + z + ' faible(s)</span>' : '<span class="chip">OK</span>') + '</div>'; }).join('') + '</div>' +
     '<div class="grid2"><button class="btn line" data-a="csvstock">Exporter les stocks (CSV)</button><button class="btn line" data-a="csvledger" data-x="">Grand livre des stocks (CSV)</button></div>';
@@ -1088,6 +1106,8 @@ var A = {
   mvsheet: function (x) { sheet(function () { return moveSheet(x); }); },
   mvok: function (x) { return run('mvApprove', { id: x }); },
   mvrefuse: function (x) { var r = val('mv_r'); if (!r) return toast('Le motif du refus est obligatoire'); return run('mvRefuse', { id: x, reason: r }); },
+  handok: function (x) { return run('mvReceive', { id: x }); },
+  handno: function (x) { var p = x.split('|'), r = val(p[1] + '_r_' + p[0]); if (!r) return toast('Le motif du rejet est obligatoire'); return run('mvDecline', { id: p[0], reason: r }); },
   mvcancel: function (x) { return run('mvCancel', { id: x, reason: 'Annulée par le demandeur' }); },
   selall: function () { var P_ = S.moves.filter(function (m) { return m.status === 'en attente'; }); var all = P_.every(function (m) { return UI.sel && UI.sel[m.id]; }); UI.sel = {}; if (!all) P_.forEach(function (m) { UI.sel[m.id] = true; }); },
   mvbatch: function () { var ids = S.moves.filter(function (m) { return m.status === 'en attente' && UI.sel && UI.sel[m.id]; }).map(function (m) { return m.id; }); UI.sel = {}; return run('mvBatch', { ids: ids }); },
