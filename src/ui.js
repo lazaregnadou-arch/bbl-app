@@ -469,13 +469,13 @@ function reqSheet() {
 }
 
 /* ============ Espace Manager (administration + supervision) ============ */
-var MGR_TABS = [['dash', 'Tableau de bord'], ['val', 'Validations'], ['def', 'Défectueux'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['ctr', 'Contrats'], ['net', 'Réseaux'], ['map', 'Carte'], ['cap', 'Conquête'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports IA'], ['alerts', 'Alertes'], ['par', 'Paramètres']];
+var MGR_TABS = [['dash', 'Tableau de bord'], ['val', 'Validations'], ['ventes', 'Ventes'], ['def', 'Défectueux'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['ctr', 'Contrats'], ['net', 'Réseaux'], ['map', 'Carte'], ['cap', 'Conquête'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports IA'], ['alerts', 'Alertes'], ['par', 'Paramètres']];
 var brandHdr = function (sub, extra) { return '<div class="hdr"><div class="row"><img src="' + LOGO + '" alt="BBL" style="height:38px;width:auto"><div><div class="logo" style="font-size:17px">BBL ENERGY</div><div class="sub">' + sub + '</div></div><div class="sp"></div>' + (extra || '') + '</div></div>'; };
 var bell = function (to) { var n = unread(to); return '<button class="icon-btn" aria-label="Notifications" data-a="notifs" data-x="' + to + '">' + I.bell + (n ? '<span class="badge">' + n + '</span>' : '') + '</button>'; };
 function vManager() {
   var al = computeAlerts(); var pend = S.moves.filter(function (m) { return m.status === 'en attente'; }).length; var pv = S.versements.concat(S.recouv).filter(function (v) { return v.status === 'à confirmer'; }).length;
   var tabs = '<div class="tabs" role="tablist">' + MGR_TABS.map(function (x) { var k = x[0]; return '<button role="tab" class="' + (UI.mgr === k ? 'on' : '') + '" data-a="tab" data-x="mgr:' + k + '">' + x[1] + (k === 'alerts' && al.length ? ' <span class="chip r" style="padding:2px 6px">' + al.length + '</span>' : '') + (k === 'val' && pend ? ' <span class="chip y" style="padding:2px 6px">' + pend + '</span>' : '') + (k === 'fin' && pv ? ' <span class="chip y" style="padding:2px 6px">' + pv + '</span>' : '') + '</button>'; }).join('') + '</div>';
-  var V = { par: mPar, val: mVal, def: mDef, dash: mDash, bi: mBI, fin: mFin, comm: mComm, ctr: mCtr, net: mNet, map: mMap, cap: mCap, stock: mStock, alerts: mAlerts, vis: visModule, hours: function () { return hoursPanel(); }, rpt: reportsPanel }[UI.mgr] || mDash;
+  var V = { par: mPar, val: mVal, ventes: ventesAll, def: mDef, dash: mDash, bi: mBI, fin: mFin, comm: mComm, ctr: mCtr, net: mNet, map: mMap, cap: mCap, stock: mStock, alerts: mAlerts, vis: visModule, hours: function () { return hoursPanel(); }, rpt: reportsPanel }[UI.mgr] || mDash;
   return brandHdr('Espace DCM (Manager BBL) · administration et supervision', bell('mgr')) + '<main>' + tabs + V(al) + '</main>';
 }
 function weeklyEnc(n, filt) { n = n || 10; var C = cashVers(); return Array.from({ length: n }, function (_, i) { var w = weekWindow(n - 1 - i); return { l: i === n - 1 ? 'S' : 'S-' + (n - 1 - i), v: C.filter(function (v) { return v.ts >= w[0] && v.ts < w[1] && (!filt || filt(v)); }).reduce(function (x, v) { return x + v.amount; }, 0) }; }); }
@@ -808,15 +808,15 @@ function cVisit(ctx) {
   if (V.step === 3) return bar + '<p class="small muted mb8">Touchez chaque produit : présent → absent → non contrôlé.</p>' +
     '<div class="grid2">' + PRODUCTS.map(function (x) { var s = V.avail[x.sku]; return '<button class="opt ' + (s === 'present' ? 'on' : '') + '" style="' + (s === 'absent' ? 'border-color:#B83227;background:#FBE9E7' : '') + '" data-a="vavail" data-x="' + x.sku + '"><span class="ic" style="width:30px;height:30px;font-size:13px">' + (s === 'present' ? '✓' : s === 'absent' ? '✗' : '?') + '</span><span class="small"><b>' + x.short + '</b>' + (x.alc ? '<br><span class="xs muted">18 % alc.</span>' : '') + '</span></button>'; }).join('') + '</div>' +
     '<p class="xs muted mt8">Un produit « absent » crée automatiquement une alerte de rupture confirmée.</p><button class="btn mt12" data-a="vnext">Continuer</button>';
-  if (V.step === 5) { var o = org(p.org) || { type: 'distributeur', name: p.org }; var tot = Object.keys(V.lines).reduce(function (a, k) { return a + V.lines[k] * P(k).pv; }, 0);
-    return bar + debtBanner(p.id) + demandBanner(p.id) + (ctx.direct ? '<div class="seg mb8"><button class="' + (V.mode !== 'direct' ? 'on' : '') + '" data-a="vmode" data-x="org">Commande pour ' + esc(o.type.toLowerCase()) + '</button><button class="' + (V.mode === 'direct' ? 'on' : '') + '" data-a="vmode" data-x="direct">Vente directe</button></div>' : '') +
-      '<div class="note ' + (V.mode === 'direct' ? '' : 'g') + ' mb8">' + (V.mode === 'direct' ? 'Vente directe BBL → PDV depuis votre stock. La livraison est soumise à la validation du manager BBL.' : 'Commande livrée depuis le stock de <b>' + esc(o.name) + '</b> après validation du mouvement par le manager BBL.') + '</div>' +
+  if (V.step === 5) { var o = org(p.org) || { type: 'distributeur', name: p.org }; var tot = saleTotal(V), any = saleLines(V).length;
+    return bar + debtBanner(p.id) + demandBanner(p.id) + (ctx.direct ? '<div class="seg mb8"><button class="' + (V.mode === 'direct' ? 'on' : '') + '" data-a="vmode" data-x="direct">Vente (mon stock)</button><button class="' + (V.mode !== 'direct' ? 'on' : '') + '" data-a="vmode" data-x="org">Commande pour ' + esc(o.type.toLowerCase()) + '</button></div>' : '') +
+      '<div class="note ' + (V.mode === 'direct' || !ctx.direct ? '' : 'g') + ' mb8">' + (V.mode === 'direct' || !ctx.direct ? 'Choisissez le pack, puis saisissez la quantité et le prix de vente réel. ' + (ctx.direct ? 'Votre stock' : 'Le stock de ' + esc(o.name)) + ' est débité dès la fin de la visite.' : 'Commande livrée depuis le stock de <b>' + esc(o.name) + '</b> après validation du mouvement par le manager BBL.') + '</div>' +
       '<div class="card list">' + PRODUCTS.map(function (x) { var src = V.mode === 'direct' && ctx.direct ? ctx.direct : 'org:' + p.org; var av = Math.floor(avail(src, x.sku) / x.upp); var n = V.lines[x.sku] || 0; var blocked = x.alc && !p.alc;
-        return '<div class="it" style="padding:8px 0"><div style="flex:1"><div class="t">' + x.short + '</div><div class="xs muted">' + fmt(x.pv) + ' / pack · dispo ' + av + ' pk' + (blocked ? ' · <span style="color:#B83227">PDV sans licence alcool</span>' : '') + '</div></div>' +
+        return '<div class="it" style="padding:8px 0"><div style="flex:1"><div class="t">' + x.short + '</div><div class="xs muted">' + 'dispo ' + av + ' pk' + (blocked ? ' · <span style="color:#B83227">PDV sans licence alcool</span>' : '') + '</div>' + priceBox(V, x) + '</div>' +
         qtyBox('vqty', x.sku, n, av, blocked, x.short) + '</div>'; }).join('') + '</div>' +
       '<div class="card"><div class="row between"><span>Total</span><b class="pop" style="font-size:20px">' + fmt(tot) + '</b></div>' +
       '<label class="f" for="v_pay">Paiement</label><select id="v_pay" class="inp" data-ch="vpay">' + ['Espèces', 'Orange Money', 'MTN MoMo', 'Wave', 'Crédit autorisé'].map(function (m) { return '<option' + (V.pay === m ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>' + encBox(V, tot) + '</div>' +
-      '<button class="btn mt8" data-a="vnext">' + (tot || waitList(V).length ? 'Continuer' : 'Pas de vente — continuer') + '</button>'; }
+      '<button class="btn mt8" data-a="vnext">' + (any || waitList(V).length ? 'Continuer' : 'Pas de vente — continuer') + '</button>'; }
   return bar + '<div class="col">' + visitResults(V).map(function (r) { return '<button class="opt ' + (V.result === r ? 'on' : '') + '" data-a="vres" data-x="' + r + '">' + r + '</button>'; }).join('') + '</div>' +
     '<label class="f" for="v_com">Commentaire</label><input id="v_com" class="inp" placeholder="Facultatif" value="' + esc(V.comment || '') + '">' +
     '<button class="btn gold mt16" data-a="vfinish" ' + (V.result ? '' : 'disabled') + '>' + ic('clock', 18) + ' Terminer la visite</button><p class="xs muted mt8">L’heure réelle de fin est enregistrée au moment où vous touchez ce bouton.</p>' +
@@ -832,7 +832,7 @@ function cStock(me) {
 }
 function cResults(me) {
   var k = kpis(function (v) { return v.by === me.id; }, 30); var m = monthKpi(me);
-  return '<div class="grid3"><div class="kpi"><div class="l">Visites 30 j</div><div class="v">' + k.visits + '</div></div><div class="kpi"><div class="l">PDV uniques</div><div class="v">' + k.uniques + '</div></div><div class="kpi"><div class="l">Conquête</div><div class="v">' + k.conquete + ' %</div></div>' +
+  return ventesPanel(function (s) { return s.seller === 'com:' + me.id; }, 'com:' + me.id, false, 'Mes ventes (depuis mon stock)') + '<div class="sec-t">Mes visites et objectifs</div><div class="grid3"><div class="kpi"><div class="l">Visites 30 j</div><div class="v">' + k.visits + '</div></div><div class="kpi"><div class="l">PDV uniques</div><div class="v">' + k.uniques + '</div></div><div class="kpi"><div class="l">Conquête</div><div class="v">' + k.conquete + ' %</div></div>' +
     '<div class="kpi"><div class="l">Revisite</div><div class="v">' + k.revisite + ' %</div></div><div class="kpi"><div class="l">Transfo.</div><div class="v">' + k.transfo + ' %</div></div><div class="kpi"><div class="l">Activés</div><div class="v">' + k.activated + '</div></div></div>' +
     '<div class="card mt8"><b class="small">Objectifs du mois</b><table class="tbl mt8"><tr><th>Indicateur</th><th style="text-align:right">Obj.</th><th style="text-align:right">Réalisé</th><th style="text-align:right">R/O</th><th style="text-align:right">Gap</th></tr>' +
     [['Visites', m.t.visites || 0, m.visits], ['PDV uniques', m.t.uniques || 0, m.uniques], ['Nouveaux PDV', m.t.nouveaux || 0, m.nouveaux], ['CA (F)', m.t.ca || 0, m.ca]].map(function (x) { return '<tr><td>' + x[0] + '</td><td style="text-align:right">' + fmtN(x[1]) + '</td><td style="text-align:right"><b>' + fmtN(x[2]) + '</b></td><td style="text-align:right">' + pct(x[2], x[1]) + ' %</td><td style="text-align:right">' + fmtN(Math.max(0, x[1] - x[2])) + '</td></tr>'; }).join('') + '</table>' +
@@ -899,23 +899,22 @@ function oSell(o, loc) {
   var f = UI.sell || (UI.sell = { pdv: null, lines: {}, price: {} }); UI.sellOrg = o.id;
   var pdvs = S.pdvs.filter(function (p) { return p.org === o.id; });
   var L = Object.keys(f.lines).filter(function (k) { return f.lines[k] > 0; });
-  var tot = L.reduce(function (a, k) { return a + f.lines[k] * (f.price[k] || P(k).pv); }, 0), cost = L.reduce(function (a, k) { return a + f.lines[k] * cessPrice(o.id, k); }, 0);
+  var tot = saleTotal(f), cost = L.reduce(function (a, k) { return a + f.lines[k] * cessPrice(o.id, k); }, 0);
   var ctr = contractOf(o.id) || {}; var ind = ctr.indirect && o.partner ? L.reduce(function (a, k) { return a + f.lines[k]; }, 0) * ctr.indirect.rate : 0;
-  var recent = S.sales.filter(function (s) { return s.seller === loc && (ROLE() !== 'cdi' || s.agent === S.session.cdi); }).sort(function (a, b) { return b.ts - a.ts; }).slice(0, 6);
   var showMoney = ROLE() !== 'cdi';
   return (ROLE() !== 'cdi' ? orgOrders(o) : '') + demandPanel() + '<div class="card"><b>Vente à un point de vente</b>' + sellPdvField(f, pdvs) +
     (f.pdv && pdv(f.pdv) ? '<div class="list mt8">' + PRODUCTS.map(function (x) { var av = Math.floor(avail(loc, x.sku) / x.upp), n = f.lines[x.sku] || 0; var blocked = x.alc && !pdv(f.pdv).alc;
       return '<div class="it" style="padding:7px 0"><div style="flex:1"><div class="t">' + x.short + '</div><div class="xs muted">' + (showMoney ? 'cession ' + fmtN(cessPrice(o.id, x.sku)) + ' · ' : '') + 'dispo ' + av + ' pk' + (blocked ? ' · <span style="color:#B83227">PDV sans licence alcool</span>' : '') + '</div>' +
-        (n ? '<div class="row xs" style="gap:4px;margin-top:4px">Prix réel <input class="inp" style="width:78px;padding:4px 6px;font-size:12px" inputmode="numeric" id="pr_' + x.sku + '" aria-label="Prix réel ' + x.short + '" data-ch="sprice" data-x="' + x.sku + '" value="' + (f.price[x.sku] || x.pv) + '"> F/pk</div>' : '') + '</div>' +
+        priceBox(f, x) + '</div>' +
         qtyBox('sqty', x.sku, n, av, blocked, x.short) + '</div>'; }).join('') + '</div>' +
       '<div class="hr"></div><div class="row between"><span>Montant de la vente</span><b class="pop" style="font-size:20px">' + fmt(tot) + '</b></div>' +
       (showMoney ? '<div class="row between small"><span class="muted">Coût de cession</span><span>' + fmt(cost) + '</span></div>' +
       '<div class="row between small"><span class="muted">Commission directe prévisionnelle</span><b style="color:' + (tot - cost < 0 ? '#B83227' : '#B87A0A') + '">' + fmt(tot - cost - (S.params.funding === 'marge' ? ind : 0)) + '</b></div>' +
       (ind ? '<div class="row between small"><span class="muted">Indirecte générée pour ' + esc(shortName(o.partner)) + '</span><span>' + fmt(ind) + '</span></div>' : '') : '') +
       '<label class="f" for="s_pay">Paiement</label><select id="s_pay" class="inp" data-ch="spay">' + ['Espèces', 'Orange Money', 'MTN MoMo', 'Wave', 'Crédit PDV'].map(function (m) { return '<option' + (f.pay === m ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>' + encBox(f, tot) +
-      '<button class="btn gold mt12" data-a="sellgo" ' + (tot || waitList(f).length ? '' : 'disabled') + '>' + (!tot && waitList(f).length ? 'Garder la demande' : 'Enregistrer la vente') + '</button>' +
-      '<p class="xs muted mt8">La livraison au PDV crée un mouvement de stock soumis à la validation du manager BBL. Si la livraison est refusée, la vente est annulée automatiquement. La commission reste provisoire jusqu’au reversement.</p>' : '') + '</div>' +
-    debtPanel() + '<div class="sec-t">Dernières ventes</div><div class="card list">' + (recent.map(function (s) { return '<div class="it" style="padding:8px 0"><div class="small" style="flex:1">' + esc((pdv(s.buyer) || {}).name || '') + '<div class="xs muted">' + dt(s.ts) + (s.discount ? ' · réduction ' + fmt(s.discount) : '') + (s.deliv ? ' · livraison ' + esc(s.deliv) : '') + (s.agent ? ' · ' + esc(uname(s.agent)) : '') + '</div></div><div style="text-align:right"><b class="small">' + fmt(s.amount) + '</b><div><span class="chip ' + (s.status === 'soldée' ? '' : 'y') + '" style="padding:2px 6px">' + s.status + '</span></div></div></div>'; }).join('') || '<div class="small muted">Aucune vente</div>') + '</div>';
+      '<button class="btn gold mt12" data-a="sellgo" ' + (L.length || waitList(f).length ? '' : 'disabled') + '>' + (!L.length && waitList(f).length ? 'Garder la demande' : 'Enregistrer la vente') + '</button>' +
+      '<p class="xs muted mt8">Votre stock est débité et votre chiffre d’affaires mis à jour dès l’enregistrement. En cas d’erreur de saisie, le DCM peut annuler la vente. La commission reste provisoire jusqu’au reversement.</p>' : '') + '</div>' +
+    debtPanel() + ventesPanel(function (s) { return s.seller === loc && (ROLE() !== 'cdi' || s.agent === S.session.cdi); }, loc, ROLE() !== 'cdi');
 }
 function oVers(o) {
   var L = S.versements.filter(function (v) { return v.org === o.id; }).sort(function (a, b) { return b.ts - a.ts; });
@@ -1192,23 +1191,23 @@ var A = {
   neworggo: function () { return run('orgCreate', { name: val('no_n'), type: val('no_t'), city: val('no_c'), com: val('no_m'), gest: val('no_g'), credit: val('no_cr'), adj: val('no_a'), volume: val('no_v'), ca: val('no_ca'), phone: val('no_tel') }); },
   alok: function (x) { return run('alertResolve', { id: x }, { close: false }); },
   /* commercial */
-  startvisit: function (x) { UI.vq = ''; UI.visit = { step: x ? 1 : 0, direct: !!x, pdv: x || null, avail: {}, lines: {}, mode: 'org', vis: { has: null, state: null, deployed: null, items: {}, needs: [] }, ident: {} }; window.scrollTo(0, 0);
+  startvisit: function (x) { UI.vq = ''; UI.visit = { step: x ? 1 : 0, direct: !!x, pdv: x || null, avail: {}, lines: {}, price: {}, mode: ROLE() === 'commercial' ? 'direct' : 'org', vis: { has: null, state: null, deployed: null, items: {}, needs: [] }, ident: {} }; window.scrollTo(0, 0);
     if (!x && ROLE() === 'commercial') captureVisitGPS(); }, // identification du PDV : position capturée dès l'ouverture
   vnature: function (x) { if (document.getElementById('vi_n')) keepIdent(); UI.visit.nature = x; },
   vpdv: function (x) { UI.visit.pdv = x; UI.visit.step = 1; },
   vgps: function () { UI.visit.gps = null; captureVisitGPS(); },
   vcancel: function () { if (UI.visit && UI.visit.started) toast('Visite quittée sans fin : elle apparaîtra comme « visite non terminée » (fin manquante).'); UI.visit = null; },
-  vnext: function () { var V = UI.visit; if (V.step === 4) { keepNeeds(); var er = visitVisCheck(V); if (er) { var dc = V.vis.deployed === 'oui' && document.getElementById('v-dep-card'); if (dc) { dc.scrollIntoView({ behavior: 'smooth', block: 'center' }); dc.classList.add('flash'); setTimeout(function () { dc.classList.remove('flash'); }, 2500); } return toast(er); } } if (V.step === 5) { V.pay = val('v_pay') || V.pay; var ee = encError(V, Object.keys(V.lines).reduce(function (a, k) { return a + V.lines[k] * P(k).pv; }, 0)); if (ee) return toast(ee); if (visitResults(V).indexOf(V.result) < 0) V.result = null; } V.step++; window.scrollTo(0, 0); },
+  vnext: function () { var V = UI.visit; if (V.step === 4) { keepNeeds(); var er = visitVisCheck(V); if (er) { var dc = V.vis.deployed === 'oui' && document.getElementById('v-dep-card'); if (dc) { dc.scrollIntoView({ behavior: 'smooth', block: 'center' }); dc.classList.add('flash'); setTimeout(function () { dc.classList.remove('flash'); }, 2500); } return toast(er); } } if (V.step === 5) { V.pay = val('v_pay') || V.pay; var ee = priceError(V) || encError(V, saleTotal(V)); if (ee) return toast(ee); if (visitResults(V).indexOf(V.result) < 0) V.result = null; } V.step++; window.scrollTo(0, 0); },
   vfar: function () { var p = pdv(UI.visit.pdv); UI.visit.gps = p.lat != null ? { lat: p.lat + 0.004, lng: p.lng, acc: ri(15, 40), demo: true } : { acc: ri(15, 40), dist: ri(300, 600), demo: true }; },
   vfakephoto: function () { UI.visit.photo = fakePhoto(pdv(UI.visit.pdv).name); UI.visit.photoHash = 'demo' + Math.random().toString(36).slice(2); if (!UI.visit.gps || UI.visit.gps.err) UI.visit.gps = { acc: ri(4, 22), dist: ri(3, 45), demo: true }; },
   vavail: function (x) { var v = UI.visit.avail; v[x] = !v[x] ? 'present' : v[x] === 'present' ? 'absent' : undefined; if (!v[x]) delete v[x]; },
-  vmode: function (x) { UI.visit.mode = x; UI.visit.lines = {}; UI.visit.wait = {}; UI.visit.enc = null; },
+  vmode: function (x) { UI.visit.mode = x; UI.visit.lines = {}; UI.visit.price = {}; UI.visit.wait = {}; UI.visit.enc = null; },
   vqty: function (x, el) { stepQty(x, el); UI.visit.pay = val('v_pay') || UI.visit.pay; },
   vres: function (x) { UI.visit.comment = val('v_com'); UI.visit.result = x; },
-  vfinish: async function () { var V = UI.visit; var lines = Object.keys(V.lines).filter(function (k) { return V.lines[k] > 0; }).map(function (k) { return { sku: k, packs: V.lines[k] }; });
+  vfinish: async function () { var V = UI.visit; var lines = saleLines(V);
     var er = visitVisCheck(V); if (er) { V.step = 4; return toast(er); }
     var vv = V.vis; var items = Object.keys(vv.items).filter(function (k) { return vv.items[k] > 0; }).map(function (k) { return { ref: k, qty: vv.items[k] }; });
-    var r = await run('visitFinish', { vid: V.vid, pdv: V.pdv, gps: V.gps, photo: true, photoHash: V.photoHash, phash: V.phash, photoData: photoPayload(V.photo), avail: V.avail, lines: lines, wait: waitList(V), mode: V.mode, pay: V.pay || 'Espèces', encaisse: V.enc === 'tout' && !isCredit(V.pay) ? null : encValue(V, lines.reduce(function (a, l) { return a + l.packs * P(l.sku).pv; }, 0)), result: V.result, comment: val('v_com'),
+    var r = await run('visitFinish', { vid: V.vid, pdv: V.pdv, gps: V.gps, photo: true, photoHash: V.photoHash, phash: V.phash, photoData: photoPayload(V.photo), avail: V.avail, lines: lines, wait: waitList(V), mode: V.mode, pay: V.pay || 'Espèces', encaisse: V.enc === 'tout' && !isCredit(V.pay) ? null : encValue(V, saleTotal(V)), result: V.result, comment: val('v_com'),
       ts: V.startTs, startTs: V.startTs, endTs: Date.now(), opId: 'OP-' + V.vid + '-F',
       vis: { has: vv.has, state: vv.has === 'oui' ? vv.state : null, deployed: vv.deployed, items: vv.deployed === 'oui' ? items : [], needs: vv.needs },
       depPhoto: vv.deployed === 'oui' && !!V.depPhoto, depPhotoHash: V.depHash, depPhotoData: vv.deployed === 'oui' ? photoPayload(V.depPhoto) : undefined });
@@ -1232,8 +1231,7 @@ var A = {
   sellpdvpick: function (x) { UI.sell = { pdv: x, lines: {}, price: {} }; UI.sellq = ''; },
   sellpdvclear: function () { UI.sell = { pdv: null, lines: {}, price: {} }; UI.sellq = ''; setTimeout(function () { var q = document.getElementById('sellq'); if (q) q.focus(); }, 0); },
   sqty: stepQty,
-  sellgo: async function () { var f = UI.sell; var lines = Object.keys(f.lines).filter(function (k) { return f.lines[k] > 0; }).map(function (k) { return { sku: k, packs: f.lines[k], price: f.price[k] || P(k).pv }; });
-    var tot = lines.reduce(function (a, l) { return a + l.packs * l.price; }, 0), ee = encError(f, tot); if (ee) return toast(ee); var w = waitList(f);
+  sellgo: async function () { var f = UI.sell, lines = saleLines(f), tot = saleTotal(f), ee = priceError(f) || encError(f, tot); if (ee) return toast(ee); var w = waitList(f);
     var r = !lines.length ? await run('demandCreate', { pdv: f.pdv, lines: w }) : await run('sale', { pdv: f.pdv, lines: lines, wait: w, pay: val('s_pay'), encaisse: encValue(f, tot) }); if (r) UI.sell = { pdv: null, lines: {}, price: {} }; },
   savetargets: function () { var o = curOrg(); var vals = {}; S.users.filter(function (u) { return u.role === 'CDI' && u.org === o.id && u.status !== 'inactif'; }).forEach(function (u) { vals[u.id] = val('tgi_' + u.id); }); return run('targetsSave', { values: vals }, { close: false }); },
   newuser: function () { return run('cdiCreate', { name: val('nu_name'), phone: val('nu_tel') }, { close: false }); },
@@ -1276,7 +1274,6 @@ document.addEventListener('click', async function (e) {
 document.addEventListener('change', function (e) {
   var el = e.target, k = el.dataset && el.dataset.ch; if (!k) return;
   if (k === 'vpay' && UI.visit) UI.visit.pay = el.value; if (k === 'spay' && UI.sell) UI.sell.pay = el.value;
-  if (k === 'sprice') { var v = num(el.id); if (v > 0) UI.sell.price[el.dataset.x] = v; }
   if (k === 'vdepphoto' && el.files[0]) { readPhoto(takeFile(el), 'Support installé · ' + pdv(UI.visit.pdv).name, function (d, h) { UI.visit.depPhoto = d; UI.visit.depHash = h; render(); }); return; }
   if (k === 'vmf') { UI.vmf = UI.vmf || {}; UI.vmf[el.dataset.x] = el.value; }
   if (k === 'gf') { UI.gf = UI.gf || {}; UI.gf[el.dataset.x] = el.value; }
