@@ -7,7 +7,7 @@
    Quitter la visite n'est proposé (avec confirmation) qu'à sa première étape.
    Sur l'écran d'accueil (Android) : « Appuyez encore sur Retour pour quitter » ; un second appui dans les 2,5 s quitte. */
 var BACK = { stack: [], cur: null, restoring: false, exitAt: 0, depth: 0, userArmed: false };
-var NAV_KEYS = ['mgr', 'com', 'org', 'cdi', 'pv', 'nat', 'gst', 'vt', 'par'];
+var NAV_KEYS = ['mgr', 'com', 'org', 'cdi', 'pv', 'nat', 'gst', 'vt', 'par', 'ob'];
 function navSnap() { var o = {}; NAV_KEYS.forEach(function (k) { if (UI[k] != null) o[k] = UI[k]; }); return JSON.stringify(o); }
 function backPush() { try { if (!history.state || !history.state.bbl) history.replaceState({ bbl: 'base' }, ''); history.pushState({ bbl: 'garde' }, ''); BACK.depth++; } catch (e) { } }
 function backTrack() { // après chaque rendu : mémorise l'écran quitté

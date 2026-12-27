@@ -469,13 +469,13 @@ function reqSheet() {
 }
 
 /* ============ Espace Manager (administration + supervision) ============ */
-var MGR_TABS = [['dash', 'Tableau de bord'], ['val', 'Validations'], ['ventes', 'Ventes'], ['def', 'Défectueux'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['ctr', 'Contrats'], ['net', 'Réseaux'], ['map', 'Carte'], ['cap', 'Conquête'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports IA'], ['alerts', 'Alertes'], ['par', 'Paramètres']];
+var MGR_TABS = [['dash', 'Tableau de bord'], ['val', 'Validations'], ['ventes', 'Ventes'], ['obj', 'Objectifs'], ['def', 'Défectueux'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['ctr', 'Contrats'], ['net', 'Réseaux'], ['map', 'Carte'], ['cap', 'Conquête'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports IA'], ['alerts', 'Alertes'], ['par', 'Paramètres']];
 var brandHdr = function (sub, extra) { return '<div class="hdr"><div class="row"><img src="' + LOGO + '" alt="BBL" style="height:38px;width:auto"><div><div class="logo" style="font-size:17px">BBL ENERGY</div><div class="sub">' + sub + '</div></div><div class="sp"></div>' + (extra || '') + '</div></div>'; };
 var bell = function (to) { var n = unread(to); return '<button class="icon-btn" aria-label="Notifications" data-a="notifs" data-x="' + to + '">' + I.bell + (n ? '<span class="badge">' + n + '</span>' : '') + '</button>'; };
 function vManager() {
   var al = computeAlerts(); var pend = S.moves.filter(function (m) { return m.status === 'en attente'; }).length; var pv = S.versements.concat(S.recouv).filter(function (v) { return v.status === 'à confirmer'; }).length;
   var tabs = '<div class="tabs" role="tablist">' + MGR_TABS.map(function (x) { var k = x[0]; return '<button role="tab" class="' + (UI.mgr === k ? 'on' : '') + '" data-a="tab" data-x="mgr:' + k + '">' + x[1] + (k === 'alerts' && al.length ? ' <span class="chip r" style="padding:2px 6px">' + al.length + '</span>' : '') + (k === 'val' && pend ? ' <span class="chip y" style="padding:2px 6px">' + pend + '</span>' : '') + (k === 'fin' && pv ? ' <span class="chip y" style="padding:2px 6px">' + pv + '</span>' : '') + '</button>'; }).join('') + '</div>';
-  var V = { par: mPar, val: mVal, ventes: ventesAll, def: mDef, dash: mDash, bi: mBI, fin: mFin, comm: mComm, ctr: mCtr, net: mNet, map: mMap, cap: mCap, stock: mStock, alerts: mAlerts, vis: visModule, hours: function () { return hoursPanel(); }, rpt: reportsPanel }[UI.mgr] || mDash;
+  var V = { par: mPar, val: mVal, ventes: ventesAll, obj: mObj, def: mDef, dash: mDash, bi: mBI, fin: mFin, comm: mComm, ctr: mCtr, net: mNet, map: mMap, cap: mCap, stock: mStock, alerts: mAlerts, vis: visModule, hours: function () { return hoursPanel(); }, rpt: reportsPanel }[UI.mgr] || mDash;
   return brandHdr('Espace DCM (Manager BBL) · administration et supervision', bell('mgr')) + '<main>' + tabs + V(al) + '</main>';
 }
 function weeklyEnc(n, filt) { n = n || 10; var C = cashVers(); return Array.from({ length: n }, function (_, i) { var w = weekWindow(n - 1 - i); return { l: i === n - 1 ? 'S' : 'S-' + (n - 1 - i), v: C.filter(function (v) { return v.ts >= w[0] && v.ts < w[1] && (!filt || filt(v)); }).reduce(function (x, v) { return x + v.amount; }, 0) }; }); }
@@ -579,9 +579,9 @@ function mNet() {
 function actorSheet(id) {
   var o = org(id), loc = 'org:' + id; if (!o) return '<h3>Acteur introuvable</h3>'; var sf = function (s) { return s.seller === loc; };
   var W0 = prodStats(null, weekWindow(0), sf), W1 = prodStats(null, weekWindow(1), sf), M0 = prodStats(null, monthWindow(0), sf), M1 = prodStats(null, monthWindow(1), sf);
-  var k = kpis(function (v) { return (pdv(v.pdv) || {}).org === id || v.org === id; }, 30); var t = S.targets[id] || {}; var ca = caOf(sf, 30);
+  var k = kpis(function (v) { return (pdv(v.pdv) || {}).org === id || v.org === id; }, 30); var ca = caOf(sf, 30), R = goalReport(id, [ymOf()]).rows[2];
   return '<h3>' + esc(o.name) + '</h3><div class="row wrap" style="gap:6px"><span class="chip">' + o.type + '</span><span class="chip n">' + (o.partner ? 'rattaché à ' + esc(shortName(o.partner)) : o.type === 'Distributeur' ? 'direct BBL' : S.orgs.some(function (d) { return d.partner === id; }) ? 'avec distributeurs' : 'sans distributeur') + '</span></div>' +
-    '<table class="tbl mt12"><tr><td class="muted">Ventes 30 j</td><td style="text-align:right"><b>' + fmt(ca) + '</b> · R/O ' + pct(ca, t.ca) + ' % · gap ' + fmt(ca - (t.ca || 0)) + '</td></tr>' +
+    '<table class="tbl mt12"><tr><td class="muted">Ventes 30 j</td><td style="text-align:right"><b>' + fmt(ca) + '</b> </td></tr><tr><td class="muted">Objectif CA du mois</td><td style="text-align:right">' + (R.obj ? fmt(R.obj) + ' · R/O ' + pct(R.real, R.obj) + ' % · reste ' + fmt(R.left) : 'non fixé') + '</td></tr>' +
     '<tr><td class="muted">WoW / MoM</td><td style="text-align:right">' + evoTag(evo(W0.ca, W1.ca)) + ' / ' + evoTag(evo(M0.ca, M1.ca)) + '</td></tr>' +
     '<tr><td class="muted">Encaissements</td><td style="text-align:right">à reverser ' + fmt(dueOf(id)) + ' · échu ' + fmt(overdueOf(id)) + ' · recouvrement ' + recoveryRate(id) + ' %' + (pendingVersOf(id) ? ' · à confirmer ' + fmt(pendingVersOf(id)) : '') + '</td></tr>' +
     '<tr><td class="muted">Stock</td><td style="text-align:right">' + fmtN(totalUnits(loc) / PK) + ' pk · confié ' + fmtM(confiedOf(id)) + ' F · ' + PRODUCTS.filter(function (p) { return (stockOf(loc)[p.sku] || 0) === 0; }).length + ' rupture(s)</td></tr>' +
@@ -590,7 +590,7 @@ function actorSheet(id) {
     '<tr><td class="muted">Commissions</td><td style="text-align:right">directes ' + fmtM(commSum(id, function (c) { return c.type === 'directe'; })) + ' F' + (o.partner ? ' · génère ' + fmtM(S.comm.filter(function (c) { return c.type === 'indirecte' && c.from === id; }).reduce(function (a, c) { return a + c.amount; }, 0)) + ' F d’indirectes pour ' + esc(shortName(o.partner)) : '') + (S.orgs.some(function (d) { return d.partner === id; }) ? ' · indirectes reçues ' + fmtM(commSum(id, function (c) { return c.type === 'indirecte'; })) + ' F' : '') + '</td></tr></table>' +
     (canValidate() ? '<label class="f" for="ra_c">Commercial BBL responsable</label><select id="ra_c" class="inp">' + COMS().map(function (u) { return '<option value="' + u.id + '"' + (u.id === o.com ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select>' +
       '<label class="row small mt8" style="gap:8px"><input type="checkbox" id="ra_p" checked> Transférer aussi ses PDV au nouveau commercial</label><button class="btn line mt8" data-a="reassign" data-x="' + id + '">Changer le commercial responsable</button>' +
-      '<div class="grid2 mt8"><div><label class="f" for="tg_vol">Objectif volume (pk / 28 j)</label><input id="tg_vol" class="inp" inputmode="numeric" value="' + (t.volume || '') + '"></div><div><label class="f" for="tg_ca">Objectif CA (F / 30 j)</label><input id="tg_ca" class="inp" inputmode="numeric" value="' + (t.ca || '') + '"></div></div><button class="btn line mt8" data-a="tgorg" data-x="' + id + '">Enregistrer les objectifs</button>' : '');
+      '<button class="btn line mt8" data-a="obgo" data-x="' + id + '">Fixer ses objectifs mensuels</button>' : '');
 }
 function mMap() {
   var L = UI.mapLayer, c = UI.mapCity; var list = c ? S.pdvs.filter(function (p) { return p.city === c; }) : S.pdvs; var st = {}; list.forEach(function (p) { var s = pdvStatus(p); st[s] = (st[s] || 0) + 1; });
@@ -617,7 +617,7 @@ function pdvSheet(id) {
     '<div class="sec-t">Visites</div><div class="list">' + (vis.slice(0, 4).map(function (v) { return '<div class="it" style="padding:7px 0"><div class="small" style="flex:1">' + dt(v.ts) + ' · ' + esc(uname(v.by)) + '<div class="xs muted">' + esc(v.result) + (v.flags && v.flags.length ? ' · à vérifier : ' + esc(v.flags.join(', ')) : '') + (v.gps && v.gps.dist != null ? ' · ' + v.gps.dist + ' m du PDV' : '') + '</div></div>' + (v.photoId && MODE === 'server' ? '<a class="chip n" href="' + API + 'photo/' + esc(v.photoId) + '" target="_blank" rel="noopener">photo</a>' : '') + '</div>'; }).join('') || '<div class="small muted">Aucune visite</div>') + '</div>';
 }
 function mCap() {
-  var rows = COMS().map(function (u) { return { n: u.name, id: u.id, k: kpis(function (v) { return v.by === u.id; }, 30), t: S.targets[u.id] || { visites: 0 } }; });
+  var rows = COMS().map(function (u) { return { n: u.name, id: u.id, k: kpis(function (v) { return v.by === u.id; }, 30), t: tgtOf(u.id) }; });
   var line = function (l, f) { return '<tr><td class="muted">' + l + '</td>' + rows.map(function (r) { return '<td style="text-align:right"><b>' + f(r.k) + '</b></td>'; }).join('') + '</tr>'; };
   var stag = rows.filter(function (r) { return r.t.visites && r.k.visits >= .8 * r.t.visites && r.k.conquete < S.params.stagnationConquete; });
   return '<div class="note g mb8">La croissance vient-elle de nouveaux PDV ou seulement des PDV existants ?</div>' +
@@ -679,10 +679,9 @@ function mPar() {
     '<button class="btn line" data-a="neworg">+ Créer un partenaire ou un distributeur</button>';
 }
 function parTeam() {
-  return '<div class="card"><b class="small">Managers et périmètres</b>' + S.users.filter(function (u) { return u.role === 'MGR'; }).map(function (u) { return '<div class="it" style="padding:7px 0"><div class="av sm">' + ini(u.name) + '</div><div style="flex:1"><div class="t">' + esc(u.name) + '</div><div class="xs muted">Périmètre national · validation des mouvements · administration</div></div></div>'; }).join('') + '</div>' +
-    '<div class="card"><b class="small">Commerciaux BBL et objectifs mensuels</b>' + COMS().map(function (u) { var t = S.targets[u.id] || {}; return '<div class="it" style="padding:8px 0;flex-wrap:wrap"><div style="flex:1;min-width:140px"><div class="t">' + esc(u.name) + '</div><div class="xs muted">' + u.id + ' · ' + esc(u.city || '') + (u.zone ? ' · zone : ' + esc(u.zone) : '') + ' · ' + S.orgs.filter(function (o) { return o.com === u.id; }).length + ' structure(s) supervisée(s) · ' + S.pdvs.filter(function (p) { return p.com === u.id; }).length + ' PDV</div></div>' +
-      '<div class="row" style="gap:4px;flex-wrap:wrap">' + [['visites', 'Visites'], ['uniques', 'Uniques'], ['nouveaux', 'Nouveaux'], ['ca', 'CA']].map(function (x) { return '<input class="inp" style="width:' + (x[0] === 'ca' ? 96 : 64) + 'px;padding:6px" inputmode="numeric" id="tg_' + u.id + '_' + x[0] + '" title="' + x[1] + '" aria-label="' + x[1] + ' ' + esc(u.name) + '" value="' + (t[x[0]] || '') + '">'; }).join('') + '<button class="chip g" data-a="tgcom" data-x="' + u.id + '">OK</button></div></div>'; }).join('') + '<div class="xs muted mt8">Ordre : visites · PDV uniques · nouveaux PDV · CA (F) par mois.</div>' +
-    (MODE === 'server' ? '<div class="note g mt8">Un nouveau commercial BBL se crée dans <b>Paramètres › Comptes</b> (profil Commercial BBL) : il apparaît ici automatiquement, avec ses objectifs.</div><button class="btn line mt8" data-a="partab" data-x="acc">Ouvrir les comptes</button></div>'
+  return '<div class="card list"><b class="small">Managers et périmètres</b>' + S.users.filter(function (u) { return u.role === 'MGR'; }).map(function (u) { return '<div class="it" style="padding:7px 0"><div class="av sm">' + ini(u.name) + '</div><div style="flex:1"><div class="t">' + esc(u.name) + '</div><div class="xs muted">Périmètre national · validation des mouvements · administration</div></div></div>'; }).join('') + '</div>' +
+    '<div class="card list"><b class="small">Commerciaux BBL</b>' + COMS().map(function (u) { return '<div class="it" style="padding:8px 0"><div class="av sm">' + ini(u.name) + '</div><div style="flex:1"><div class="t">' + esc(u.name) + '</div><div class="xs muted">' + esc(u.zone || u.city || '') + ' · ' + S.orgs.filter(function (o) { return o.com === u.id; }).length + ' structure(s) · ' + S.pdvs.filter(function (p) { return p.com === u.id; }).length + ' PDV</div></div><button class="btn line sm" data-a="obgo" data-x="' + u.id + '">Objectifs</button></div>'; }).join('') +
+    (MODE === 'server' ? '<div class="note g mt8">Un nouveau commercial BBL se crée dans <b>Paramètres › Comptes</b> (profil Commercial BBL) : il apparaît ici automatiquement. Ses objectifs se fixent dans la rubrique <b>Objectifs</b>.</div><button class="btn line mt8" data-a="partab" data-x="acc">Ouvrir les comptes</button></div>'
       : '<div class="hr"></div><b class="small">Nouveau commercial BBL</b><div class="grid2"><div><label class="f" for="nc_n">Nom</label><input id="nc_n" class="inp"></div>' + cityField('nc_c', 'Ville', '') + '</div><label class="f" for="nc_t">Téléphone</label><input id="nc_t" class="inp" inputmode="tel"><button class="btn line mt8" data-a="newcom">Créer le commercial</button></div>') +
     '<div class="card"><b class="small">Catalogue — prix de base par pack</b><div class="xs muted">Le prix de cession de base sert aux ventes directes et à la valorisation ; les contrats existants conservent leurs prix.</div>' + PRODUCTS.map(function (p) { return '<div class="row between mt8" style="flex-wrap:wrap;gap:6px"><span class="xs" style="flex:1;min-width:150px">' + p.sku + ' · ' + esc(p.name) + ' · ' + p.upp + ' u/pack</span><span class="row" style="gap:4px"><input class="inp" style="width:78px;padding:6px" inputmode="numeric" id="pc_' + p.sku + '" value="' + p.cess + '" aria-label="Cession ' + esc(p.short) + '" title="Cession"><input class="inp" style="width:78px;padding:6px" inputmode="numeric" id="pv_' + p.sku + '" value="' + p.pv + '" aria-label="PV ' + esc(p.short) + '" title="PV indicatif"><button class="chip g" data-a="prodsave" data-x="' + p.sku + '">OK</button></span></div>'; }).join('') + '<div class="xs muted mt8">Colonnes : cession · prix de vente indicatif.</div></div>';
 }
@@ -736,13 +735,13 @@ function vCommercial() {
 }
 var myPdvs = function (me) { return S.pdvs.filter(function (p) { return p.com === me.id; }); };
 function monthKpi(me) {
-  var t = S.targets[me.id] || {}; var d0 = new Date(); var day = d0.getDate(); var dim = new Date(d0.getFullYear(), d0.getMonth() + 1, 0).getDate();
+  var t = tgtOf(me.id), G = goalReport(me.id, [ymOf()]).rows; var d0 = new Date(); var day = d0.getDate(); var dim = new Date(d0.getFullYear(), d0.getMonth() + 1, 0).getDate();
   var from = new Date(d0.getFullYear(), d0.getMonth(), 1).getTime();
   var V = S.visits.filter(function (v) { return v.by === me.id && v.ts >= from; });
   var ca = S.sales.filter(function (s) { return s.by === me.id && s.ts >= from; }).reduce(function (a, s) { return a + s.amount; }, 0);
   var nouveaux = myPdvs(me).filter(function (p) { return p.created >= from && p.firstSale; }).length;
   var uniques = V.map(function (v) { return v.pdv; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).length;
-  return { t: t, day: day, dim: dim, visits: V.length, ca: ca, nouveaux: nouveaux, uniques: uniques, prorata: day / dim };
+  return { t: t, day: day, dim: dim, visits: G[0].real, ca: G[2].real, nouveaux: G[1].real, uniques: uniques, prorata: day / dim };
 }
 function cHome(me) {
   var m = monthKpi(me); var t0 = new Date(); t0.setHours(0, 0, 0, 0);
@@ -753,7 +752,7 @@ function cHome(me) {
   var tr = incoming('com:' + me.id); var ro = function (r, o) { return o ? Math.round(r / o * 100) : 0; };
   return '<div class="grid2"><div class="kpi dk"><div class="l">VISITES DU JOUR</div><div class="v">' + today + '</div><div class="xs" style="color:#C9C6BE">objectif ≈ ' + Math.round((m.t.visites || 0) / 25) + '</div></div>' +
     '<div class="kpi"><div class="l">R/O CA du mois</div><div class="v">' + ro(m.ca, m.t.ca) + ' %</div><div class="xs muted">à date : ' + ro(m.ca, (m.t.ca || 0) * m.prorata) + ' %</div></div></div>' +
-    '<div class="card mt8 col" style="gap:12px">' + gauge(ro(m.visits, m.t.visites), 'Visites ' + m.visits + ' / ' + (m.t.visites || 0)) + gauge(ro(m.uniques, m.t.uniques), 'PDV uniques ' + m.uniques + ' / ' + (m.t.uniques || 0)) + gauge(ro(m.nouveaux, m.t.nouveaux), 'Nouveaux PDV activés ' + m.nouveaux + ' / ' + (m.t.nouveaux || 0)) + gauge(ro(m.ca, m.t.ca), 'CA ' + fmtM(m.ca) + ' / ' + fmtM(m.t.ca || 0)) +
+    '<div class="card mt8 col" style="gap:12px">' + gauge(ro(m.visits, m.t.visites), 'Visites ' + m.visits + ' / ' + (m.t.visites || 0)) + (m.t.uniques ? gauge(ro(m.uniques, m.t.uniques), 'PDV uniques ' + m.uniques + ' / ' + m.t.uniques) : '') + gauge(ro(m.nouveaux, m.t.nouveaux), 'Nouveaux PDV activés ' + m.nouveaux + ' / ' + (m.t.nouveaux || 0)) + gauge(ro(m.ca, m.t.ca), 'CA ' + fmtM(m.ca) + ' / ' + fmtM(m.t.ca || 0)) +
     '<div class="xs muted">Gap CA : ' + fmt(Math.max(0, (m.t.ca || 0) - m.ca)) + ' · reste à faire ≈ ' + fmt(Math.max(0, (m.t.ca || 0) - m.ca) / Math.max(1, m.dim - m.day)) + ' par jour</div></div>' +
     (tr.length ? '<div class="card flat" style="border-color:#f1c27a;background:#fff8ea"><b class="small">📦 ' + tr.length + ' livraison(s) à réceptionner</b><button class="btn gold sm mt8" style="width:100%" data-a="tab" data-x="com:stock">Voir</button></div>' : '') +
     (MODE === 'server' && SV.outbox.length ? '<div class="note mb8">' + SV.outbox.length + ' opération(s) enregistrée(s) hors connexion, en attente d’envoi.</div>' : '') +
@@ -838,9 +837,9 @@ function cResults(me) {
   var k = kpis(function (v) { return v.by === me.id; }, 30); var m = monthKpi(me);
   return ventesPanel(function (s) { return s.seller === 'com:' + me.id; }, 'com:' + me.id, false, 'Mes ventes (depuis mon stock)') + '<div class="sec-t">Mes visites et objectifs</div><div class="grid3"><div class="kpi"><div class="l">Visites 30 j</div><div class="v">' + k.visits + '</div></div><div class="kpi"><div class="l">PDV uniques</div><div class="v">' + k.uniques + '</div></div><div class="kpi"><div class="l">Conquête</div><div class="v">' + k.conquete + ' %</div></div>' +
     '<div class="kpi"><div class="l">Revisite</div><div class="v">' + k.revisite + ' %</div></div><div class="kpi"><div class="l">Transfo.</div><div class="v">' + k.transfo + ' %</div></div><div class="kpi"><div class="l">Activés</div><div class="v">' + k.activated + '</div></div></div>' +
-    '<div class="card mt8"><b class="small">Objectifs du mois</b><table class="tbl mt8"><tr><th>Indicateur</th><th style="text-align:right">Obj.</th><th style="text-align:right">Réalisé</th><th style="text-align:right">R/O</th><th style="text-align:right">Gap</th></tr>' +
+    (obHas(me.id) ? '<div class="sec-t">Mes objectifs · ' + ymFull(ymOf()) + '</div>' + obDetail(me.id, [ymOf()]) : '<div class="card mt8"><b class="small">Objectifs du mois</b><table class="tbl mt8"><tr><th>Indicateur</th><th style="text-align:right">Obj.</th><th style="text-align:right">Réalisé</th><th style="text-align:right">R/O</th><th style="text-align:right">Gap</th></tr>' +
     [['Visites', m.t.visites || 0, m.visits], ['PDV uniques', m.t.uniques || 0, m.uniques], ['Nouveaux PDV', m.t.nouveaux || 0, m.nouveaux], ['CA (F)', m.t.ca || 0, m.ca]].map(function (x) { return '<tr><td>' + x[0] + '</td><td style="text-align:right">' + fmtN(x[1]) + '</td><td style="text-align:right"><b>' + fmtN(x[2]) + '</b></td><td style="text-align:right">' + pct(x[2], x[1]) + ' %</td><td style="text-align:right">' + fmtN(Math.max(0, x[1] - x[2])) + '</td></tr>'; }).join('') + '</table>' +
-    '<p class="xs muted mt8">R/O = réalisé ÷ objectif · Gap = objectif − réalisé · prorata du mois : ' + Math.round(m.prorata * 100) + ' %.</p></div>' +
+    '<p class="xs muted mt8">R/O = réalisé ÷ objectif · Gap = objectif − réalisé · prorata du mois : ' + Math.round(m.prorata * 100) + ' %.</p></div>') +
     '<div class="card list">' + S.visits.filter(function (v) { return v.by === me.id; }).sort(function (a, b) { return b.ts - a.ts; }).slice(0, 8).map(function (v) { return '<div class="it" style="padding:8px 0"><div class="small" style="flex:1">' + esc((pdv(v.pdv) || {}).name || v.pdv) + '<div class="xs muted">' + dt(v.ts) + ' · ' + esc(v.result) + '</div></div>' + (v.status !== 'valide' ? '<span class="chip y">' + v.status + '</span>' : '') + '</div>'; }).join('') + '</div>';
 }
 
@@ -860,14 +859,15 @@ function vOrg() {
   return brandHdr(esc(shortName(o.id)) + ' · ' + o.type + (o.partner ? ' rattaché à ' + esc(shortName(o.partner)) : ''), bell(loc)) + '<main>' + sw + body + '</main>' + nav;
 }
 function oHome(o, loc) {
-  var t = S.targets[o.id] || { volume: 500, ca: 3e6 }; var a = monthWindow(0)[0];
+  var t = tgtOf(o.id), Gm = goalReport(o.id, [ymOf()]); var a = monthWindow(0)[0];
   var sales = S.sales.filter(function (s) { return s.seller === loc && s.ts >= a; }); var vol = sales.reduce(function (x, s) { return x + s.packs; }, 0), ca = sales.reduce(function (x, s) { return x + s.amount; }, 0);
   var low = PRODUCTS.filter(function (p) { return avail(loc, p.sku) / p.upp < S.params.lowPacks; }); var pend = S.moves.filter(function (m) { return (m.from === loc || m.to === loc) && m.status === 'en attente'; }).length; var c = contractOf(o.id) || { id: '—', period: '—', credit: 0 };
   var tr = incoming(loc); var w0 = prodStats(null, weekWindow(0), function (s) { return s.seller === loc; }), w1 = prodStats(null, weekWindow(1), function (s) { return s.seller === loc; });
   var exp = c.end ? (c.end - now()) / DAY : 999;
   return '<div class="grid2"><div class="kpi dk"><div class="l">MES COMMISSIONS ACQUISES</div><div class="v">' + fmt(commSum(o.id, function (x) { return ['acquise', 'validée'].indexOf(x.state) >= 0; })) + '</div><div class="xs" style="color:#C9C6BE">provisoires : ' + fmt(commSum(o.id, function (x) { return x.state === 'provisoire'; })) + '</div></div>' +
     '<div class="kpi"><div class="l">Reste à reverser</div><div class="v">' + fmtM(dueOf(o.id)) + '</div><div class="xs" style="color:' + (overdueOf(o.id) ? '#B83227' : '#6a6a6a') + '">' + (overdueOf(o.id) ? 'échu : ' + fmt(overdueOf(o.id)) : 'aucun retard') + '</div></div></div>' +
-    '<div class="card mt8 col" style="gap:12px">' + gauge(pct(vol, t.volume), 'Volume (28 j) ' + Math.round(vol) + ' / ' + t.volume + ' packs') + gauge(pct(ca, t.ca), 'Ventes (28 j) ' + fmtM(ca) + ' / ' + fmtM(t.ca) + ' · gap ' + fmtM(ca - t.ca)) +
+    '<div class="card mt8 col" style="gap:12px">' + (obHas(o.id) ? '<b class="small">Mes objectifs · ' + ymFull(ymOf()) + '</b>' + Gm.rows.filter(function (r) { return r.obj; }).map(function (r) { return gauge(r.ro, esc(r.label) + ' ' + obV(r.real, '') + ' / ' + obV(r.obj, r.unit)); }).join('')
+      : t.ca || t.volume ? gauge(pct(vol, t.volume), 'Volume (28 j) ' + Math.round(vol) + ' / ' + (t.volume || 0) + ' packs') + gauge(pct(ca, t.ca), 'Ventes (28 j) ' + fmtM(ca) + ' / ' + fmtM(t.ca || 0)) : '<span class="small muted">Objectifs du mois : non fixés par BBL</span>') +
     '<div class="row between small"><span class="muted">Évolution semaine (WoW)</span>' + evoTag(evo(w0.ca, w1.ca)) + '</div></div>' +
     '<div class="card"><div class="row between"><b class="small">Mon contrat ' + c.id + '</b><span class="chip ' + (exp < 30 ? 'r' : 'n') + '">' + (exp < 0 ? 'expiré' : exp < 30 ? 'expire dans ' + Math.round(exp) + ' j' : c.period) + '</span></div>' +
     '<div class="small mt8">Marchandise confiée : <b>' + fmt(confiedOf(o.id)) + '</b> · plafond ' + fmtM(c.credit) + ' F</div>' + gauge(pct(confiedOf(o.id) + dueOf(o.id), c.credit), 'Utilisation du crédit') + '</div>' +
@@ -944,7 +944,7 @@ function oComm(o) {
     '<div class="sec-t">Règlements reçus</div><div class="card list">' + (S.payments.filter(function (p) { return p.ben === o.id; }).slice().reverse().slice(0, 6).map(function (p) { return '<div class="it"><div style="flex:1"><div class="t">' + fmt(p.amount) + '</div><div class="xs muted">' + p.ref + ' · ' + dt(p.ts) + ' · ' + esc(p.mode) + ' · ' + esc(p.proof) + '</div></div></div>'; }).join('') || '<div class="small muted">Aucun règlement</div>') + '</div>';
 }
 function oTeam(o, loc) {
-  var ds = S.orgs.filter(function (d) { return d.partner === o.id; }); var team = S.users.filter(function (u) { return u.role === 'CDI' && u.org === o.id; }); var T = (S.targets[o.id] || { volume: 500 }).volume;
+  var ds = S.orgs.filter(function (d) { return d.partner === o.id; }); var team = S.users.filter(function (u) { return u.role === 'CDI' && u.org === o.id; }); var T = tgtOf(o.id).volume || 0;
   var a0 = monthWindow(0)[0];
   var net = ds.length ? '<div class="note g mb8">Vous voyez uniquement les distributeurs rattachés à votre réseau. Leurs ventes génèrent votre commission indirecte.</div>' +
     '<button class="btn line mb8" data-a="rqform" data-x="' + loc + '|Partenaire → Distributeur rattaché">Transférer du stock à un distributeur (demande)</button>' +
@@ -956,7 +956,7 @@ function oTeam(o, loc) {
   return net + '<div class="sec-t">Mon équipe commerciale interne</div><div class="card">' + (team.length ? team.map(function (u) { var v = S.sales.filter(function (s) { return s.agent === u.id && s.ts >= a0; }).reduce(function (a, s) { return a + s.packs; }, 0);
       return '<div class="it" style="padding:8px 0"><div class="av sm">' + ini(u.name) + '</div><div style="flex:1"><div class="t">' + esc(u.name) + (u.status === 'inactif' ? ' <span class="chip r">inactif</span>' : '') + '</div><div class="xs muted">28 j : ' + Math.round(v) + ' pk vendus · objectif ' + (u.target || 0) + ' pk</div></div>' +
       (u.status !== 'inactif' ? '<input class="inp" style="width:80px;padding:6px" inputmode="numeric" id="tgi_' + u.id + '" aria-label="Objectif ' + esc(u.name) + '" value="' + (u.target || '') + '">' : '') + '<button class="chip n" data-a="cditoggle" data-x="' + u.id + '">' + (u.status === 'inactif' ? 'Réactiver' : 'Désactiver') + '</button></div>'; }).join('') +
-      '<p class="xs muted mt8">Répartition de l’objectif BBL (' + T + ' packs) : la somme doit être comprise entre 100 % et 150 % de l’objectif.</p><button class="btn line mt8" data-a="savetargets">Enregistrer la répartition</button>' : '<div class="small muted">Aucun commercial interne.</div>') +
+      '<p class="xs muted mt8">' + (T ? 'Répartition de l’objectif BBL (' + T + ' packs) : la somme doit être comprise entre 100 % et 150 % de l’objectif.' : 'BBL n’a pas encore fixé d’objectif : la répartition est libre.') + '</p><button class="btn line mt8" data-a="savetargets">Enregistrer la répartition</button>' : '<div class="small muted">Aucun commercial interne.</div>') +
     '<div class="hr"></div><label class="f" for="nu_name">Nouveau commercial interne</label><input id="nu_name" class="inp" placeholder="Nom et prénom"><label class="f" for="nu_tel">Téléphone</label><input id="nu_tel" class="inp" inputmode="tel"><button class="btn line mt8" data-a="newuser">Créer</button>' +
     (MODE === 'server' ? '<p class="xs muted mt8">Pour qu’un commercial interne se connecte, demandez à BBL de lui créer un compte (profil « Commercial interne »).</p>' : '') + '</div>';
 }
@@ -1164,8 +1164,6 @@ var A = {
   ctrgo: function () { var e = val('ce_e'); return run('contractUpdate', { ctr: UI.ctr, end: e ? new Date(e + 'T23:59:59').getTime() : 0, credit: val('ce_c'), delay: val('ce_d'), period: val('ce_p'), rate: $('#ce_r') ? val('ce_r') : undefined }); },
   transfer: function () { return run('transfer', { org: val('tr_d'), partner: val('tr_p') || null, rate: val('tr_r') }, { close: false }); },
   reassign: function (x) { return run('reassign', { org: x, com: val('ra_c'), withPdv: $('#ra_p') && $('#ra_p').checked }); },
-  tgorg: function (x) { return run('targetsSet', { id: x, volume: val('tg_vol'), ca: val('tg_ca') }); },
-  tgcom: function (x) { return run('targetsSet', { id: x, visites: val('tg_' + x + '_visites'), uniques: val('tg_' + x + '_uniques'), nouveaux: val('tg_' + x + '_nouveaux'), ca: val('tg_' + x + '_ca') }, { close: false }); },
   newcom: function () { return run('commercialCreate', { name: val('nc_n'), city: val('nc_c'), phone: val('nc_t') }, { close: false }); },
   prodsave: function (x) { return run('productUpdate', { sku: x, cess: val('pc_' + x), pv: val('pv_' + x) }, { close: false }); },
   report: function () { var w0 = prodStats(null, weekWindow(0)), w1 = prodStats(null, weekWindow(1)); var al = computeAlerts();
@@ -1190,9 +1188,8 @@ var A = {
     '<label class="f" for="no_m">Commercial BBL (supervise son activité)</label><select id="no_m" class="inp">' + optList(comList(), '', '— choisir —') + '</select>' +
     '<label class="f" for="no_g">Gestionnaire (lui fournit le stock)</label><select id="no_g" class="inp">' + optList(gestList(), '', '— choisir —') + '</select>' +
     '<div class="grid2"><div><label class="f" for="no_cr">Plafond de crédit (F)</label><input id="no_cr" class="inp" inputmode="numeric" value="3000000"></div><div><label class="f" for="no_a">Écart prix de cession / base (F/pk)</label><input id="no_a" class="inp" inputmode="numeric" value="200"></div></div>' +
-    '<div class="grid2"><div><label class="f" for="no_v">Objectif volume (pk / 28 j)</label><input id="no_v" class="inp" inputmode="numeric" value="300"></div><div><label class="f" for="no_ca">Objectif CA (F / 30 j)</label><input id="no_ca" class="inp" inputmode="numeric" value="2000000"></div></div>' +
     '<label class="f" for="no_tel">Téléphone</label><input id="no_tel" class="inp" inputmode="tel"><button class="btn gold mt16" data-a="neworggo">Créer</button>'); },
-  neworggo: function () { return run('orgCreate', { name: val('no_n'), type: val('no_t'), city: val('no_c'), com: val('no_m'), gest: val('no_g'), credit: val('no_cr'), adj: val('no_a'), volume: val('no_v'), ca: val('no_ca'), phone: val('no_tel') }); },
+  neworggo: function () { return run('orgCreate', { name: val('no_n'), type: val('no_t'), city: val('no_c'), com: val('no_m'), gest: val('no_g'), credit: val('no_cr'), adj: val('no_a'), phone: val('no_tel') }); },
   alok: function (x) { return run('alertResolve', { id: x }, { close: false }); },
   /* commercial */
   startvisit: function (x) { UI.vq = ''; UI.visit = { step: x ? 1 : 0, direct: !!x, pdv: x || null, avail: {}, lines: {}, price: {}, mode: ROLE() === 'commercial' ? 'direct' : 'org', vis: { has: null, state: null, deployed: null, items: {}, needs: [] }, ident: {} }; window.scrollTo(0, 0);

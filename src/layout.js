@@ -13,7 +13,7 @@ function mainNav(view) {
 /* Sous-menus : rubriques regroupées par thème (profils à menu long). Une rubrique absente du profil est ignorée ;
    un groupe réduit à une rubrique s'affiche à plat ; une rubrique non classée garde sa place à la fin. */
 var MENU_GROUPS = {
-  mgr: { main: ['mgr:dash', ['À traiter', ['mgr:val', 'mgr:def', 'mgr:alerts']], ['Ventes & finances', ['mgr:fin', 'mgr:comm', 'mgr:ctr', 'mgr:bi']],
+  mgr: { main: ['mgr:dash', 'mgr:obj', ['À traiter', ['mgr:val', 'mgr:def', 'mgr:alerts']], ['Ventes & finances', ['mgr:fin', 'mgr:comm', 'mgr:ctr', 'mgr:bi']],
     ['Terrain & réseau', ['mgr:net', 'mgr:map', 'mgr:cap', 'mgr:hours']], ['Stocks & visibilité', ['mgr:stock', 'mgr:vis']], 'mgr:rpt'], bottom: ['mgr:par'] },
   nat: { main: ['nat:dash', ['Performance', ['nat:bi', 'nat:fin']], ['Terrain', ['nat:map', 'nat:vis', 'nat:hours']], 'nat:stock', 'nat:rpt'], bottom: [] }
 };

@@ -447,7 +447,7 @@ function accSheet() {
   if (u.role === 'gest') h += selField('am_pf', 'Portefeuille', pfList(), fi.pf, '— aucun —') + linkPick(fi.pf || null, 'lm');
   if (o) h += '<div class="card flat mt8"><b class="small">Rattachements (obligatoires)</b><div class="grid2">' + selField('am_com', 'Commercial BBL', comList(), o.com, '— choisir —') + selField('am_gest', 'Gestionnaire', gestList(), (gestsOfPf(o.pf)[0] || {}).id || '', '— choisir —') + '</div>' +
     '<label class="row small mt8" style="gap:8px"><input type="checkbox" id="am_wp"> Transférer aussi ses PDV au nouveau commercial</label></div>';
-  if (u.role === 'commercial' && fi.id) { var t = S.targets[fi.id] || {}; h += '<div class="card flat mt8"><b class="small">Objectifs mensuels</b><div class="grid2">' + [['v', 'visites', 'Visites'], ['u', 'uniques', 'PDV uniques'], ['n', 'nouveaux', 'Nouveaux PDV'], ['ca', 'ca', 'CA (F)']].map(function (x) { return field('am_t' + x[0], x[2], t[x[1]] != null ? String(t[x[1]]) : '', ' inputmode="numeric"'); }).join('') + '</div></div>'; }
+  if (u.role === 'commercial' && fi.id) h += '<button class="btn line mt8" data-a="obgo" data-x="' + fi.id + '">Fixer ses objectifs mensuels</button>';
   if (u.role === 'commercial' && fi.id) { var mine = ACTORS().filter(function (z) { return z.com === fi.id; }); h += '<div class="xs muted mt8">Structures supervisées : ' + (mine.map(function (z) { return esc(shortName(z.id)); }).join(', ') || 'aucune') + '</div>'; }
   return h + '<button class="btn gold mt12" data-a="accsave">Enregistrer les modifications</button>' +
     '<div class="grid2 mt12"><button class="btn line sm" style="width:100%" data-a="accupd" data-x="' + u.id + '">Changer le profil</button><button class="btn line sm" style="width:100%" data-a="accpw" data-x="' + u.id + '">Nouveau mot de passe</button>' +
@@ -498,7 +498,7 @@ function cNet(me) {
     var visits = S.visits.filter(function (v) { return pset[v.pdv]; }).sort(function (a, b) { return b.ts - a.ts; }).slice(0, 3);
     var al = S.alerts.filter(function (a) { return a.status !== 'résolue' && (a.target === loc || pset[a.target]); });
     var out = PRODUCTS.filter(function (p) { return avail(loc, p.sku) <= 0; }), lowP = PRODUCTS.filter(function (p) { var v = avail(loc, p.sku) / p.upp; return v > 0 && v < low; });
-    var t = S.targets[o.id] || {};
+    var t = tgtOf(o.id);
     return '<div class="card"><div class="row between"><div><b>' + esc(o.name) + '</b><div class="xs muted">' + esc(o.type + ' · ' + (o.city || '') + (o.zone ? ' · ' + o.zone : '')) + '</div></div><span class="chip ' + (al.length || out.length ? 'r' : '') + '" style="white-space:nowrap;flex-shrink:0">' + (al.length || out.length ? 'à suivre' : 'ok') + '</span></div>' +
       '<div class="xs muted mt8">Gestionnaire : ' + (gs.map(function (u) { return esc(u.name); }).join(', ') || '<span style="color:#B83227">aucun</span>') + (o.pf ? ' · portefeuille ' + esc(pfName(o.pf) || o.pf) : '') + '</div>' +
       '<div class="grid3 mt8"><div class="kpi"><div class="l">Stock</div><div class="v">' + fmtN(totalUnits(loc) / PK) + ' pk</div></div><div class="kpi"><div class="l">CA du mois</div><div class="v">' + fmtM(ca) + '</div>' + (t.ca ? '<div class="xs muted">obj. ' + fmtM(t.ca) + '</div>' : '') + '</div><div class="kpi"><div class="l">PDV servis</div><div class="v">' + served + ' / ' + pdvs.length + '</div></div></div>' +
@@ -520,7 +520,6 @@ Object.assign(A, {
       if (pfCh && !(await run('pfAssignGest', { user: fi.id, pf: val('am_pf') || null }, { close: false, silent: true }))) return;
       if (lk.n && !(await run('gestLinks', { user: fi.id, orgs: lk.orgs, coms: lk.coms, delOrgs: lk.delOrgs, delComs: lk.delComs }, { close: false, silent: true }))) return;
       if (o && !(await run('orgLinks', { org: o.id, com: val('am_com'), gest: val('am_gest'), withPdv: !!(document.getElementById('am_wp') || {}).checked }, { close: false, silent: true }))) return;
-      if (u.role === 'commercial' && document.getElementById('am_tv') && !(await run('targetsSet', { id: fi.id, visites: val('am_tv'), uniques: val('am_tu'), nouveaux: val('am_tn'), ca: val('am_tca') }, { close: false, silent: true }))) return;
       await accReload(); closeSheet(); toast('Compte mis à jour (journalisé)');
     } catch (e) { toast(e.message); } },
   accdel: function (x) { var u = (UI.acc || []).find(function (z) { return String(z.id) === String(x); }); if (!u) return;
