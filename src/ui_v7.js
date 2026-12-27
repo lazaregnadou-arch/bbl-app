@@ -479,7 +479,7 @@ function visitIdent(V) {
   // aucune correspondance (ou confirmé nouveau) : création pendant la visite
   var city = I.city || me.city || 'Abidjan';
   return h + '<div class="card"><b class="small">Compléter la fiche</b><p class="xs muted">Aucun PDV enregistré ne correspond' + (V.forceNew ? ' (ressemblance écartée par vous, journalisé)' : '') + '. Complétez puis continuez la visite.</p>' +
-    '<div class="grid2">' + selField('vi_ty', 'Type', PDV_TYPES.map(function (t) { return [t, t]; }), I.type || 'Boutique') + selField('vi_cl', 'Classe', [['A', 'A'], ['B', 'B'], ['C', 'C']], I.classe || 'C') +
+    '<div class="grid2">' + selField('vi_ty', 'Type', PDV_TYPES.map(function (t) { return [t, t]; }), I.type || '', '— choisir —') + selField('vi_cl', 'Classe', [['A', 'A'], ['B', 'B'], ['C', 'C']], I.classe || 'C') +
     cityField('vi_ci', 'Ville', city) + field('vi_co', 'Commune / quartier', I.commune, ' list="vi_coms"') + '</div><datalist id="vi_coms">' + (city === 'Abidjan' ? COMMUNES : [city]).map(function (c) { return '<option value="' + c + '">'; }).join('') + '</datalist>' +
     selField('vi_o', 'Livré par (distributeur ou partenaire)', mine.map(function (o) { return [o.id, o.type === 'BBL' ? 'BBL Energy (livraison directe)' : o.name]; }), I.org || mine[0].id) +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="vi_alc" ' + (I.alc ? 'checked' : '') + '> Licence de vente d’alcool vérifiée</label>' +
@@ -537,7 +537,7 @@ Object.assign(A, {
   vuse: function (x) { var V = UI.visit; if (!x || !pdv(x)) return toast('PDV hors de votre portefeuille'); V.pdv = x; V.step = 1; V.match = null; window.scrollTo(0, 0); }, // la photo et la position déjà prises servent à la visite
   vnew: function () { keepIdent(); UI.visit.forceNew = true; },
   vidfake: function () { var V = UI.visit; keepIdent(); V.photo = fakePhoto((V.ident || {}).name || 'Point de vente'); V.photoHash = 'demo' + Math.random().toString(36).slice(2); V.phash = ''; if (!V.gps || V.gps.err) V.gps = { acc: ri(4, 22), demo: true }; V.match = null; },
-  vnewgo: async function () { var V = UI.visit; var I = keepIdent(); if (!I.name) return toast('Nom du point de vente obligatoire'); if (!I.commune) return toast('Commune / quartier obligatoire'); if (!V.photo) return toast('Photo de la façade obligatoire');
+  vnewgo: async function () { var V = UI.visit; var I = keepIdent(); if (!I.name) return toast('Nom du point de vente obligatoire'); if (!I.commune) return toast('Commune / quartier obligatoire'); if (!I.type) return toast('Choisissez le type de point de vente'); if (!V.photo) return toast('Photo de la façade obligatoire');
     var g = V.gps && !V.gps.err && V.gps.lat != null ? V.gps : {};
     var r = await run('pdvCreate', { name: I.name, tel: I.tel, type: I.type, classe: I.classe, city: I.city, commune: I.commune, org: I.org, alc: !!I.alc, lat: g.lat, lng: g.lng, acc: g.acc, phash: V.phash || '', photoData: photoPayload(V.photo), confirmNew: !!V.forceNew }, { close: false });
     if (r && r.id) { V.pdv = r.id; V.step = 1; V.match = null; window.scrollTo(0, 0); } },
