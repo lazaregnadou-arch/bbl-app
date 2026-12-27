@@ -58,6 +58,7 @@ main{flex:1;padding:16px 16px 96px}
 .btn[disabled]{opacity:.45;pointer-events:none}
 .chip{display:inline-flex;align-items:center;gap:5px;font:600 11.5px/1 'Poppins';padding:6px 9px;border-radius:99px;background:var(--soft-g);color:var(--green)}
 .chip.y{background:var(--soft-y);color:#8a6400}.chip.r{background:var(--soft-r);color:var(--red)}
+.chip.or{background:#FFE3C2;color:#A34A00}.chip.ok{background:#DCF3E3;color:#17693A}
 .chip.k{background:var(--ink);color:#fff}.chip.g{background:var(--green);color:#fff}.chip.n{background:#eef0ee;color:var(--muted)}
 /* form */
 label.f{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin:12px 0 6px}

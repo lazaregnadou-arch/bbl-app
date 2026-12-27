@@ -243,15 +243,22 @@ function rptCollect() { var r = UI.rptCur; var acts = []; for (var i = 0; i < 12
 async function rptLoad(id) { try { UI.rptCur = (await api('reports/' + id)).report; UI.rptAud = null; if (ROLE() === 'manager' && UI.rptCur.status === 'validé') UI.rptAud = await api('reports/' + id + '/recipients'); renderSheet(); } catch (e) { toast(e.message); } }
 
 /* ====================== ESPACES NATIONAUX : DG, DAF, RESPONSABLE COMMUNICATION ====================== */
+/* ---------- entrées en stock : enregistrées par la gestionnaire senior, validées par le DG ou le DCM ---------- */
+var entriesOf = function (st) { return S.moves.filter(function (m) { return m.type === T_ENTRY && (!st || m.status === st); }).sort(function (a, b) { return b.ts - a.ts; }); };
+var entryBadge = function () { var n = entriesOf('en attente').length; return n ? ' <span class="chip or" style="padding:0 6px">' + n + '</span>' : ''; };
+function entryPanel() { var W = entriesOf('en attente'), H = entriesOf().filter(function (m) { return m.status !== 'en attente'; }).slice(0, 15);
+  return '<div class="note mb8">La gestionnaire senior enregistre chaque entrée de stock. Votre validation (ou celle du DCM) crédite son stock.</div>' +
+    '<div class="sec-t">En attente de validation</div>' + (W.map(function (m) { return '<div class="card" style="border:2px solid #E07B00">' + moveRow(m) + '<div class="xs muted">Document : ' + esc(m.docRef || '—') + (m.note ? ' · ' + esc(m.note) : '') + '</div><button class="btn gold mt8" data-a="mvsheet" data-x="' + m.id + '">Vérifier, puis valider ou rejeter</button></div>'; }).join('') || '<div class="card small muted">Aucune entrée en attente</div>') +
+    '<div class="sec-t">Entrées déjà traitées</div><div class="card list">' + (H.map(function (m) { return moveRow(m); }).join('') || '<div class="small muted">Aucune</div>') + '</div>'; }
 function vNational() {
-  var r = ROLE(); var tabs = r === 'rcom' ? [['vis', 'Visibilité'], ['rpt', 'Rapports IA']] : r === 'dg' ? [['dash', 'Tableau de bord'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['stock', 'Stocks'], ['map', 'Carte'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports reçus']]
+  var r = ROLE(); var tabs = r === 'rcom' ? [['vis', 'Visibilité'], ['rpt', 'Rapports IA']] : r === 'dg' ? [['dash', 'Tableau de bord'], ['val', 'Entrées à valider' + entryBadge()], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['stock', 'Stocks'], ['map', 'Carte'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports reçus']]
     : [['dash', 'Tableau de bord'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['rpt', 'Rapports reçus']];
   if (!tabs.some(function (t) { return t[0] === UI.nat; })) UI.nat = tabs[0][0];
   var al = r === 'rcom' ? [] : computeAlerts();
-  var V = { vis: visModule, rpt: reportsPanel, hours: function () { return hoursPanel(); }, dash: mDash, bi: mBI, fin: mFin, comm: mComm, stock: mStock, map: mMap }[UI.nat];
+  var V = { val: entryPanel, vis: visModule, rpt: reportsPanel, hours: function () { return hoursPanel(); }, dash: mDash, bi: mBI, fin: mFin, comm: mComm, stock: mStock, map: mMap }[UI.nat];
   var sub = { dg: 'Directeur Général · vue nationale 360° (validations métier selon circuits)', daf: 'DAF · consultation nationale finance, stocks et visibilité', rcom: 'Directrice Communication · visibilité commerciale nationale' }[r];
   return brandHdr(sub, bell(r)) + '<main>' + '<div class="tabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="' + (UI.nat === t[0] ? 'on' : '') + '" data-a="tab" data-x="nat:' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-    (r !== 'rcom' && UI.nat !== 'vis' && UI.nat !== 'rpt' && UI.nat !== 'hours' ? '<div class="note mb8">Consultation : les actions de validation et de modification restent réservées aux profils habilités ; le serveur refuse toute opération non autorisée.</div>' : '') + V(al) + '</main>';
+    (r !== 'rcom' && UI.nat !== 'val' && UI.nat !== 'vis' && UI.nat !== 'rpt' && UI.nat !== 'hours' ? '<div class="note mb8">Consultation : les actions de validation et de modification restent réservées aux profils habilités ; le serveur refuse toute opération non autorisée.</div>' : '') + V(al) + '</main>';
 }
 
 /* ====================== GESTIONNAIRES (consultation uniquement) ======================
@@ -270,14 +277,14 @@ function exportLinks(c) {
 function vGest() {
   var c = gestCtx(); var tabs = [['dash', 'Tableau de bord'], ['actors', 'Acteurs'], ['sales', 'Ventes & livraisons'], ['stock', 'Stocks'], ['fin', 'Finances'], ['hours', 'Horaires'], ['rpt', 'Rapports']];
   if (!tabs.some(function (t) { return t[0] === UI.gst; })) UI.gst = 'dash';
-  var sub = c.senior ? 'Gestionnaire Senior · consultation nationale (lecture seule)' : 'Gestionnaire · portefeuille ' + (c.pf ? c.pf.name : 'non attribué');
-  var todoN = c.senior ? 0 : S.moves.filter(function (m) { return m.from === 'gst:' + c.a.ref && m.status === 'en attente' && m.type !== T_ADJ; }).length;
-  if (todoN) tabs = tabs.map(function (t) { return t[0] === 'stock' ? ['stock', 'Stocks <span class="chip y" style="padding:0 6px">' + todoN + '</span>'] : t; });
+  var sub = c.senior ? 'Gestionnaire Senior · stock du Dépôt BBL' : 'Gestionnaire · portefeuille ' + (c.pf ? c.pf.name : 'non attribué');
+  var ml = actorLoc(c.a), todoN = S.moves.filter(function (m) { return (m.from === ml && m.status === 'en attente' && m.type !== T_ADJ) || (m.to === ml && (handWait(m) || m.status === 'en transit')); }).length;
+  if (todoN) tabs = tabs.map(function (t) { return t[0] === 'stock' ? ['stock', 'Stocks <span class="chip or" style="padding:0 6px">' + todoN + '</span>'] : t; });
   var body;
   if (!c.senior && !c.pf) body = '<div class="card"><b>Aucun portefeuille ne vous est attribué.</b><p class="small muted mt8">Le DCM doit vous rattacher à un portefeuille. Aucune donnée n’est affichée en attendant.</p></div>';
   else body = ({ dash: gDash, actors: gActors, sales: gSales, stock: gStock, fin: gFin, hours: function () { return hoursPanel(); }, rpt: function () { return reportsPanel(); } }[UI.gst])(c);
   return brandHdr(sub, bell(notifKeysOf(c.a)[0])) + '<main><div class="tabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="' + (UI.gst === t[0] ? 'on' : '') + '" data-a="tab" data-x="gst:' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-    '<div class="note mb8">' + (c.senior ? 'Consultation uniquement : aucune création, modification, validation, annulation, régularisation ni paiement. Toute tentative est refusée et journalisée par le serveur.'
+    '<div class="note mb8">' + (c.senior ? 'Vous tenez le stock du Dépôt BBL : vous enregistrez les entrées (validées par le DG ou le DCM) et vous approvisionnez les gestionnaires. Le reste (finances, contrats, structures) est en consultation.'
       : 'Vous gérez votre stock : vous le recevez du Dépôt BBL et vous approvisionnez les commerciaux, distributeurs et partenaires de votre portefeuille. Le reste (finances, contrats, validations du DCM) est en consultation.') + '</div>' + body + '</main>';
 }
 function gSum(c) { if (!c.senior) return portfolioSummary(c.pf.id); var s = portfolioSummary(null); var ids = gestOrgs(c).map(function (o) { return o.id; }); s.orgs = s.orgs.filter(function (r) { return ids.indexOf(r.id) >= 0; });
@@ -299,6 +306,15 @@ function gSales(c) { var ids = gestOrgs(c).map(function (o) { return 'org:' + o.
     '<div class="sec-t">Livraisons et mouvements</div><div class="card list">' + (moves.map(function (m) { return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + esc(m.type) + ' · ' + esc(m.id) + '<div class="xs muted">' + dt(m.ts) + ' · ' + esc(locName(m.from)) + ' → ' + esc(locName(m.to)) + '</div></div><span class="chip ' + (ST_CHIP[m.status] || 'n') + '">' + esc(m.status) + '</span></div>'; }).join('') || '<div class="small muted">Aucun mouvement</div>') + '</div>';
 }
 function gStock(c) { return demandAdmin(function (l) { return gestOrgs(c).some(function (o) { return 'org:' + o.id === l; }); }) + gStockList(c); }
+/* compte de stock de la gestionnaire senior = Dépôt BBL */
+function seniorStock(head, row) {
+  var todo = S.moves.filter(function (m) { return m.from === 'dir' && m.status === 'en attente' && m.type !== T_ADJ; }).sort(function (a, b) { return (b.urgent - a.urgent) || (a.ts - b.ts); }), E = entriesOf().slice(0, 8);
+  return myMoveCards('dir') + '<div class="sec-t">Mon stock (Dépôt BBL)</div><div class="card" style="overflow-x:auto"><table class="tbl" style="white-space:nowrap">' + head('Stock') + row('Mon stock (disponible)', 'dir') + '</table>' + stockStates('dir') +
+    '<div class="grid2 mt12"><button class="btn gold" data-a="rqform" data-x="dir|' + T_ENTRY + '">Enregistrer une entrée</button><button class="btn line" data-a="rqform" data-x="dir|BBL → Gestionnaire">Envoyer à une gestionnaire</button></div><button class="btn line mt8" data-a="rqform" data-x="dir|' + T_ADJ + '">Ajuster après inventaire</button></div>' +
+    '<div class="sec-t">Entrées de stock</div><div class="card list">' + (E.map(function (m) { return moveRow(m); }).join('') || '<div class="small muted">Aucune entrée enregistrée</div>') + '</div>' +
+    (todo.length ? '<div class="sec-t">Demandes à traiter (' + todo.length + ')</div><div class="card list">' + todo.map(function (m) { return moveRow(m); }).join('') + '<p class="xs muted mt8">Touchez une demande pour l’approuver ou la refuser.</p></div>' : '') +
+    myRequests('dir');
+}
 function gStockList(c) { var orgs = gestOrgs(c);
   // commerciaux BBL qui suivent les structures du périmètre (même portefeuille) : leur stock est visible en consultation
   var direct = c.senior ? COMS().filter(function (u) { var f = UI.gf || {}; return u.pf && !f.zone && (!f.pf || f.pf === u.pf); }) : c.pf ? comsOfPf(c.pf.id) : []; // commerciaux rattachés directement
@@ -310,13 +326,14 @@ function gStockList(c) { var orgs = gestOrgs(c);
   var rupt = orgs.concat(coms.map(function (id) { return { id: id, com: true }; })).filter(function (x) { var l = (x.com ? 'com:' : 'org:') + x.id; return PRODUCTS.some(function (p) { return avail(l, p.sku) <= 0; }); }).length;
   // son propre stock : reçu du Dépôt BBL, c'est elle qui approvisionne ses commerciaux, distributeurs et partenaires
   var mine = '';
+  if (c.senior) mine = seniorStock(head, row);
   if (!c.senior && c.pf) { var me = 'gst:' + c.a.ref; var todo = S.moves.filter(function (m) { return m.from === me && m.status === 'en attente' && m.type !== T_ADJ; }).sort(function (a, b) { return (b.urgent - a.urgent) || (a.ts - b.ts); });
-    mine = '<div class="sec-t">Mon stock</div><div class="card" style="overflow-x:auto"><table class="tbl" style="white-space:nowrap">' + head('Stock') + row('Mon stock (disponible)', me) + '</table>' + stockStates(me) +
-      '<div class="grid2 mt12"><button class="btn gold" data-a="rqform" data-x="' + me + '|Envoyer à un commercial BBL">Approvisionner un commercial</button><button class="btn line" data-a="rqform" data-x="' + me + '|Envoyer à un distributeur / partenaire">Approvisionner une structure</button>' +
+    mine = myMoveCards(me) + '<div class="sec-t">Mon stock</div><div class="card" style="overflow-x:auto"><table class="tbl" style="white-space:nowrap">' + head('Stock') + row('Mon stock (disponible)', me) + '</table>' + stockStates(me) +
+      '<div class="grid2 mt12"><button class="btn gold" data-a="rqform" data-x="' + me + '|Envoyer à un commercial BBL">Envoyer à un commercial</button><button class="btn line" data-a="rqform" data-x="' + me + '|Envoyer à un distributeur / partenaire">Envoyer à une structure</button>' +
       '<button class="btn line" data-a="rqform" data-x="' + me + '|Approvisionnement depuis le dépôt BBL">Demander au Dépôt BBL</button><button class="btn line" data-a="rqform" data-x="' + me + '">Autre mouvement</button></div></div>' +
       (todo.length ? '<div class="sec-t">Demandes à traiter (' + todo.length + ')</div><div class="card list">' + todo.map(function (m) { return moveRow(m); }).join('') + '<p class="xs muted mt8">Touchez une demande pour l’approuver ou la refuser.</p></div>' : '') +
-      myMoveCards(me) + myRequests(me); }
-  return gestFilters(c) + mine + (rupt ? '<div class="note mb8" style="background:#FBE9E7;border-color:#B83227">' + rupt + ' stock(s) avec au moins un produit en rupture (en rouge). En orange : sous le seuil de ' + low + ' packs.</div>' : '') +
+      myRequests(me); }
+  return mine + gestFilters(c) + (rupt ? '<div class="note mb8" style="background:#FBE9E7;border-color:#B83227">' + rupt + ' stock(s) avec au moins un produit en rupture (en rouge). En orange : sous le seuil de ' + low + ' packs.</div>' : '') +
     '<div class="sec-t">Distributeurs et partenaires</div><div class="card" style="overflow-x:auto"><table class="tbl" style="white-space:nowrap">' + head('Structure') +
     (orgs.map(function (o) { return row(shortName(o.id), 'org:' + o.id, o.type + ' · commercial BBL : ' + uname(o.com)); }).join('') || '<tr><td colspan="' + (PRODUCTS.length + 2) + '" class="muted">Aucune structure</td></tr>') + '</table></div>' +
     '<div class="sec-t">Commerciaux BBL suivis</div><div class="card" style="overflow-x:auto"><table class="tbl" style="white-space:nowrap">' + head('Commercial BBL') +
@@ -353,8 +370,8 @@ function parPortfolios() {
 /* ---------- DCM : comptes — tout se règle dans le compte (création avec tous les paramètres, fiche détaillée, modification, suppression) ----------
    Le compte crée lui-même la fiche de la personne ou de la structure : plus de fiche commercial ni de fiche gestionnaire à créer ailleurs. */
 var PERSO_FICHE = { commercial: 'COM', gest: 'GEST', gsenior: 'GSEN' };
-var ROLE_HELP = { manager: 'Périmètre national : administration, validations, comptes.', dg: 'Périmètre national, consultation 360°.', daf: 'Périmètre national : finance, stocks, visibilité (consultation).', rcom: 'Périmètre national : visibilité commerciale.',
-  gsenior: 'Périmètre national : tous les portefeuilles (consultation).', gest: 'Fournit et suit le stock des distributeurs, partenaires et commerciaux BBL que vous lui rattachez ci-dessous.',
+var ROLE_HELP = { manager: 'Périmètre national : administration, validations, comptes.', dg: 'Périmètre national, consultation 360° ; valide les entrées de stock.', daf: 'Périmètre national : finance, stocks, visibilité (consultation).', rcom: 'Périmètre national : visibilité commerciale.',
+  gsenior: 'Tient le stock du Dépôt BBL : enregistre les entrées (validées par le DG ou le DCM) et approvisionne les gestionnaires.', gest: 'Fournit et suit le stock des distributeurs, partenaires et commerciaux BBL que vous lui rattachez ci-dessous.',
   commercial: 'Supervise l’activité commerciale des distributeurs et partenaires qui lui seront rattachés.', distributeur: 'Rattachement obligatoire à un commercial BBL (supervision) et à un gestionnaire (stock).',
   partenaire: 'Rattachement obligatoire à un commercial BBL (supervision) et à un gestionnaire (stock).', pdv: 'Point de vente déjà enregistré par un commercial lors d’une visite.', cdi: 'Commercial d’un distributeur ou d’un partenaire, créé par sa structure.' };
 var pfName = function (id) { return ((S.portfolios || []).find(function (p) { return p.id === id; }) || {}).name; };
