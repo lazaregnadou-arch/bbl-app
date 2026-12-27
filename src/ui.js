@@ -1215,7 +1215,7 @@ var A = {
   newpdv: function () { UI.np = null; sheet(newPdvSheet); },
   npgps: async function () { var f = keepNp(); toast('Capture de la position…'); f.gps = await getGPS(); if (f.gps.err) toast(f.gps.err); sheet(newPdvSheet); },
   npgo: function (force) { var f = force === true ? UI.np : keepNp(); if (!f.name) return toast('Nom obligatoire'); if (!f.commune) return toast('Commune / quartier obligatoire');
-    if (force !== true) { var STOP = ['boutique', 'maquis', 'kiosque', 'supérette', 'station', 'grossiste', 'chez', 'bar'];
+    if (force !== true) { var STOP = ['boutique', 'maquis', 'kiosque', 'supérette', 'station', 'grossiste', 'chez', 'bar', 'cave', 'gare', 'routière', 'buvette', 'restaurant', 'hôtel', 'boulangerie', 'supermarché'];
       var words = f.name.toLowerCase().split(/\s+/).filter(function (w) { return w.length > 3 && STOP.indexOf(w) < 0; }); var g = f.gps && !f.gps.err ? f.gps : null;
       var d = S.pdvs.map(function (p) { var dist = g && p.lat != null ? haversine(g.lat, g.lng, p.lat, p.lng) : null; return { p: p, d: dist }; })
         .filter(function (x) { var near = x.d != null ? x.d < 150 : (x.p.commune || '').toLowerCase() === f.commune.toLowerCase(); return near && words.some(function (w) { return x.p.name.toLowerCase().indexOf(w) >= 0; }); });
