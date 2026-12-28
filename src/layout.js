@@ -125,7 +125,7 @@ var renderBase = render, renderSheetBase = renderSheet;
 render = function () {
   renderBase.apply(this, arguments);
   var view = document.getElementById('view'); if (!view) return;
-  if (view.__done !== view.firstElementChild) { view.__done = view.firstElementChild; buildMenu(view); paginate(view); mountMaps(view); }
+  if (view.__done !== view.firstElementChild) { view.__done = view.firstElementChild; buildMenu(view); paginate(view); mountMaps(view); if (typeof piScroll === 'function') piScroll(view); }
 };
 renderSheet = function () {
   renderSheetBase.apply(this, arguments);

@@ -259,6 +259,16 @@ body.menu-open .leaflet-control-container{visibility:hidden}
 .pager button:hover:not([disabled]){border-color:var(--green)}
 .pager button[disabled]{opacity:.35;cursor:default}
 @media (max-width:420px){.pager span{font-size:12px}.pager button{padding:9px 10px}}
+/* tableaux de bord (pilotage.js) */
+.pib{padding:10px 12px}.pin{width:40px;height:40px;border-radius:11px;background:var(--soft-g);font-size:22px;line-height:1;flex-shrink:0;display:grid;place-items:center}.pin:disabled{opacity:.3}.pip{flex:1;min-width:0;text-align:center;line-height:1.35}.pip span{display:block}
+.pit{display:flex;gap:6px;overflow-x:auto;margin:0 -18px 14px;padding:2px 18px;scrollbar-width:none}.pit::-webkit-scrollbar{display:none}.pit button{flex-shrink:0;padding:10px 14px;border-radius:99px;background:#fff;border:1px solid var(--line);font-size:13.5px;font-weight:600;color:var(--muted);white-space:nowrap}.pit button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.pit.sm{margin-bottom:10px}.pit.sm button{padding:7px 11px;font-size:12.5px}.pit.sm button.on{background:var(--soft-y);border-color:var(--gold);color:#6b4d00}.sheet .pit{flex-wrap:wrap;margin-left:0;margin-right:0;padding-left:0}
+.pik{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}.pik .kpi{padding:14px}.pik .kpi .l{line-height:1.35}.pik .kpi .v{font-size:19px;overflow-wrap:anywhere}.pik .kpi .xs{margin-top:4px;line-height:1.4}.pik .kpi[data-a]{cursor:pointer}.pik .kpi.bad .v{color:var(--red)}
+.pih .v{font:700 27px/1.15 'Poppins';margin-top:4px}.pig{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin-top:14px}.pig span{font-size:11.5px;color:var(--muted);display:block}.pig b{font-size:15px;font-variant-numeric:tabular-nums}.pig b .xs{display:inline;color:var(--ink)}
+.pitb td,.pitb th{white-space:nowrap}.pitb td:not(.n){white-space:normal;min-width:84px;overflow-wrap:normal;word-break:normal}.pitb td.rk{min-width:0;white-space:nowrap}.pitb .n{text-align:right}.pitb tr[data-a]:active td{background:var(--soft-g)}[role=button]:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+@media (min-width:768px){.pik{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.pig{grid-template-columns:repeat(4,1fr)}.pit{margin-left:0;margin-right:0;padding-left:0;flex-wrap:wrap}}
+@media (max-width:767px){.pitb.w,.pitb.w tbody{display:block}.pitb.w tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;padding:12px 0;border-bottom:1px solid var(--line)}.pitb.w tr:last-child{border-bottom:0}.pitb.w tr.pg-off,.pitb.w tr:first-child{display:none}
+  .pitb.w td,.pitb.w td.n{display:block;padding:0;border:0;text-align:left;min-width:0;white-space:normal;font-size:13px;overflow-wrap:anywhere}.pitb.w td::before{content:attr(data-l);display:block;font-size:11px;color:var(--muted);line-height:1.3}.pitb.w td.ti{grid-column:1/-1;font-weight:600;font-size:14px}.pitb.w td.ti::before{display:inline;content:none}.pitb.w td.ti[data-r]::before{content:attr(data-r) ' · ';font-size:inherit;color:var(--muted)}.pitb.w td.rk{display:none}.pitb.w tr[data-a] td.ti::after{content:' ›'}}
 /* tablette */
 @media (min-width:768px){main{padding:28px 32px 104px}body.has-menu main{padding-bottom:48px}.tabs{margin:-2px -32px 20px;padding:2px 32px}}
 /* ordinateur : menu fixe à gauche, contenu sur toute la largeur */
@@ -277,7 +287,7 @@ body.menu-open .leaflet-control-container{visibility:hidden}
   .toast{bottom:28px}
 }
 @media (min-width:1200px){.app{max-width:none}.nav{max-width:none}}
-@media print{.demo,.nav,.tabs,.btn,#menu,#menu-ov,.burger,.pager{display:none!important}tr.pg-off{display:table-row!important}.it.pg-off{display:flex!important}.app{box-shadow:none;max-width:none;margin:0!important}body{background:#fff}}
+@media print{.pib,.pit,.demo,.nav,.tabs,.btn,#menu,#menu-ov,.burger,.pager{display:none!important}tr.pg-off{display:table-row!important}.it.pg-off{display:flex!important}.app{box-shadow:none;max-width:none;margin:0!important}body{background:#fff}}
 
 /* appareil photo intégré (camera.js) */
 body.cam-open{overflow:hidden}
