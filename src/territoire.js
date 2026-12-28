@@ -84,12 +84,12 @@ function evoView(list) {
 }
 
 /* ---------- Carte (DCM : tout le pays, avec actions ; DG : consultation) ---------- */
-var M_LAYERS = [['statut', 'Statut PDV'], ['nouveaux', 'Conquête'], ['ruptures', 'Ruptures'], ['terrain', 'Terrain'], ['couv', 'Couverture'], ['gps', 'À corriger'], ['evo', 'Évolution']];
+var M_LAYERS = [['statut', 'Statut PDV'], ['nouveaux', 'Conquête'], ['suivi', 'À revisiter'], ['ruptures', 'Ruptures'], ['terrain', 'Terrain'], ['couv', 'Couverture'], ['gps', 'À corriger'], ['evo', 'Évolution']];
 function mMap() {
   var L = UI.mapLayer, F = UI.mf || {}, on = mfOn(), list = S.pdvs.filter(function (p) { return mfMatch(p, F); }), key = JSON.stringify(F), inL = {}, T = gpsTodo(list), body; list.forEach(function (p) { inL[p.id] = 1; });
   var h = '<div class="pit">' + M_LAYERS.map(function (x) { return '<button class="' + (L === x[0] ? 'on' : '') + '" data-a="layer" data-x="' + x[0] + '">' + x[1] + (x[0] === 'gps' && T.length ? ' (' + T.length + ')' : '') + '</button>'; }).join('') + '</div>' +
     '<div class="row wrap mb8" style="gap:6px"><button class="chip g" data-a="mfopen">Filtrer</button>' + on.map(function (k) { return '<button class="chip n" data-a="mfdel" data-x="' + k + '" aria-label="Retirer le filtre ' + MF_LBL[k] + '">' + esc(mfName(k, F[k])) + ' ✕</button>'; }).join('') + '<span class="xs muted" style="align-self:center">' + list.length + ' PDV' + (on.length ? ' sur ' + S.pdvs.length : ' · tout le pays') + '</span></div>';
-  if (L === 'couv') return h + covView(list); if (L === 'evo') return h + evoView(list);
+  if (L === 'suivi') return h + suiviView(list, key); if (L === 'couv') return h + covView(list); if (L === 'evo') return h + evoView(list);
   if (L === 'gps') { var N = {}; T.forEach(function (x) { N[x.k] = (N[x.k] || 0) + 1; });
     return h + osmMap({ key: 'ci', filtre: 'gps|' + key, label: 'Carte des positions à corriger', points: T.map(function (x) { var g = pdvLatLng(x.p); return g && { id: x.p.id, ll: g.ll, approx: g.approx, acc: g.approx ? null : x.p.gpsAcc, color: GPS_ISS[x.k][1], title: x.p.name + ' — ' + x.t, action: 'pdv' }; }).filter(Boolean) }) + '<div class="row wrap mt8 xs muted" style="gap:10px">' + Object.keys(GPS_ISS).map(function (k) { return '<span><b style="color:' + GPS_ISS[k][1] + '">●</b> ' + GPS_ISS[k][0].toLowerCase() + ' (' + (N[k] || 0) + ')</span>'; }).join('') + '</div>' +
       '<div class="note mt8">Chaque commercial retrouve ses PDV à corriger dans son onglet « PDV ». La position se fixe à la prochaine visite précise, ou sur place depuis la fiche.</div>' + gpsTodoList(T); }
