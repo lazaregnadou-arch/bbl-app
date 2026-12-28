@@ -22,7 +22,7 @@ function loadLocal() {
   if (!st) { try { var old = localStorage.getItem(OLD_KEY); if (old) { safeBackup('v6', old); st = migrate(JSON.parse(old)); } } catch (e) { st = null; } }
   else if (st.v !== ENGINE_VERSION) { safeBackup('v' + st.v, raw); st = migrate(st); }
   if (!st) st = seed();
-  bindState(st); if (!S.role) S.role = 'manager'; suiviSweep(now());
+  bindState(st); if (!S.role) S.role = 'manager'; suiviSweep(now()); bizSweep(now());
 }
 function safeBackup(tag, raw) { try { localStorage.setItem('bbl_backup_' + tag + '_' + Date.now(), raw); } catch (e) { /* place insuffisante */ } }
 function saveLocal() {
@@ -607,7 +607,7 @@ function stockSheet(l) {
     '<button class="btn line mt8" data-a="csvledger" data-x="' + l + '">Grand livre de ce stock (CSV)</button>';
 }
 function mAlerts() {
-  return '<div class="note mb8">Alertes calculées automatiquement à chaque ouverture ; seuils configurables dans Paramètres (retard de versement : ' + S.params.retardDays + ' j, baisse WoW : −' + (S.params.wowDrop || 20) + ' %, baisse MoM : −' + (S.params.momDrop || 10) + ' %).</div>' + piAlertPage() +
+  return '<div class="note mb8">Alertes business et opérations à traiter. Les seuils se règlent dans Paramètres, « Régler les alertes ».</div>' + piAlertPage() +
     '<p class="xs muted">Les notifications sont internes à l’application (cloche). L’envoi par SMS / WhatsApp / e-mail nécessite un fournisseur externe (voir documentation).</p>';
 }
 
@@ -623,12 +623,12 @@ function mPar() {
   var issues = integrityCheck();
   return sub + '<div class="card"><b class="small">Seuils et alertes</b>' +
     '<div class="grid2"><div><label class="f" for="pa_low">Stock faible (packs)</label><input class="inp" inputmode="numeric" id="pa_low" value="' + pr.lowPacks + '"></div><div><label class="f" for="pa_ret">Retard de versement (j)</label><input class="inp" inputmode="numeric" id="pa_ret" value="' + pr.retardDays + '"></div>' +
-    '<div><label class="f" for="pa_wow">Alerte baisse WoW (%)</label><input class="inp" inputmode="numeric" id="pa_wow" value="' + (pr.wowDrop || 20) + '"></div><div><label class="f" for="pa_mom">Alerte baisse MoM (%)</label><input class="inp" inputmode="numeric" id="pa_mom" value="' + (pr.momDrop || 10) + '"></div>' +
     '<div><label class="f" for="pa_gps">Distance GPS max (m)</label><input class="inp" inputmode="numeric" id="pa_gps" value="' + (pr.gpsMaxDist || 100) + '"></div><div><label class="f" for="pa_stag">Conquête mini (%)</label><input class="inp" inputmode="numeric" id="pa_stag" value="' + pr.stagnationConquete + '"></div></div>' +
     '<label class="f">Fenêtre d’activité d’un PDV (jours)</label><input class="inp" value="' + KA + '" disabled>' +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="pa_vv" ' + (pr.versementValidation ? 'checked' : '') + '> Les versements déclarés doivent être confirmés par le manager avant rapprochement (recommandé)</label>' +
     '<button class="btn mt12" data-a="parsave">Enregistrer</button></div>' +
-    suiviParCard() + '<div class="card"><b class="small">Contrôle d’intégrité des données</b><div class="small mt8">' + (issues.length ? '<span style="color:#B83227">' + issues.length + ' incohérence(s) :</span><div class="xs">' + issues.slice(0, 10).map(esc).join('<br>') + '</div>' : '✅ Aucun stock négatif, réservations cohérentes avec les mouvements approuvés, aucun double comptage de vente, versements équilibrés.') + '</div>' +
+    '<div class="card"><b class="small">Business Insights & Alertes</b><p class="xs muted mt8">Seuils des 12 alertes automatiques (ventes, objectifs, visites, stocks, recouvrement, marge), destinataires, délais de traitement et historique.</p><button class="btn gold mt8" data-a="bicfg">Régler les alertes</button></div>' +
+    '<div class="card"><b class="small">Contrôle d’intégrité des données</b><div class="small mt8">' + (issues.length ? '<span style="color:#B83227">' + issues.length + ' incohérence(s) :</span><div class="xs">' + issues.slice(0, 10).map(esc).join('<br>') + '</div>' : '✅ Aucun stock négatif, réservations cohérentes avec les mouvements approuvés, aucun double comptage de vente, versements équilibrés.') + '</div>' +
     ((S.anomalies || []).length ? '<div class="xs muted mt8">' + S.anomalies.length + ' correction(s) automatique(s) enregistrée(s) : ' + esc(S.anomalies.slice(-3).map(function (a) { return a.what; }).join(' | ')) + '</div>' : '') + '</div>' +
     '<div class="card"><b class="small">Catégories de défectueux</b><div class="row wrap mt8" style="gap:6px">' + MOTIFS.map(function (m) { return '<span class="chip n">' + m + '</span>'; }).join('') + '</div></div>' +
     '<button class="btn line" data-a="neworg">+ Créer un partenaire ou un distributeur</button>';
@@ -986,8 +986,8 @@ function renderTop() {
   var el = $('#topbar'); if (!el || !S) return;
   if (MODE === 'server') { if (!ME) return;
     el.innerHTML = (SV.env === 'recette' ? '<span class="tag" style="background:#B83227;color:#fff" title="Environnement de recette : données de test, pas la production">RECETTE' + (SV.storage === 'temporaire' ? ' · TEMPORAIRE' : '') + '</span>' : '') + '<span class="tag" style="background:' + (SV.online ? 'var(--gold)' : '#B83227;color:#fff') + '">' + (SV.online ? '● EN LIGNE' : '○ HORS LIGNE') + '</span><div class="roles"><span style="color:#cfd8d2;font-size:12.5px;white-space:nowrap;padding:6px 4px">' + esc(ME.name) + ' · ' + (ROLE_LBL[ME.role] || '') + (SV.outbox.length ? ' · ' + SV.outbox.length + ' en attente' : '') + (S.demo ? ' · DONNÉES DE DÉMO' : '') + '</span></div>' +
-      '<button class="rst" data-a="sync" title="Synchroniser" aria-label="Synchroniser">⟳</button><button class="rst" data-a="account" title="Mon compte" aria-label="Mon compte">⚙</button>'; return; }
-  el.innerHTML = '<span class="tag" title="Mode local : données sur cet appareil uniquement">DÉMO LOCALE</span><div class="roles" id="roles">' + ROLES.map(function (x) { return '<button class="' + (S.role === x[0] ? 'on' : '') + '" data-a="role" data-x="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div><button class="rst" data-a="localmenu" title="Sauvegarde et réinitialisation" aria-label="Menu">⋯</button>' +
+      '' + biCounter() + '<button class="rst" data-a="sync" title="Synchroniser" aria-label="Synchroniser">⟳</button><button class="rst" data-a="account" title="Mon compte" aria-label="Mon compte">⚙</button>'; return; }
+  el.innerHTML = '<span class="tag" title="Mode local : données sur cet appareil uniquement">DÉMO LOCALE</span><div class="roles" id="roles">' + ROLES.map(function (x) { return '<button class="' + (S.role === x[0] ? 'on' : '') + '" data-a="role" data-x="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' + biCounter() + '<button class="rst" data-a="localmenu" title="Sauvegarde et réinitialisation" aria-label="Menu">⋯</button>' +
     (!STORAGE_OK ? '<div style="position:absolute;left:0;right:0;top:100%;background:#B83227;color:#fff;font-size:12px;padding:6px 10px">Sauvegarde automatique impossible (mémoire du navigateur pleine) : exportez vos données (menu ⋯).</div>' : '');
 }
 function render() {
@@ -1053,7 +1053,7 @@ var A = {
   ordok: function (x) { return run('orderAccept', { id: x }); },
   ordko: function (x) { sheet('<h3>Refuser la commande ' + esc(x) + '</h3><label class="f" for="ok_r">Motif (communiqué au PDV)</label><input id="ok_r" class="inp" placeholder="Ex. produit indisponible cette semaine"><button class="btn red mt12" data-a="ordkogo" data-x="' + esc(x) + '">Refuser</button>'); },
   ordkogo: function (x) { return run('orderRefuse', { id: x, reason: val('ok_r') }); },
-  parsave: function () { return run('paramsSave', { lowPacks: val('pa_low'), retardDays: val('pa_ret'), wowDrop: val('pa_wow'), momDrop: val('pa_mom'), gpsMaxDist: val('pa_gps'), stagnationConquete: val('pa_stag'), versementValidation: $('#pa_vv').checked }, { close: false }); },
+  parsave: function () { return run('paramsSave', { lowPacks: val('pa_low'), retardDays: val('pa_ret'), wowDrop: S.params.wowDrop || 20, momDrop: S.params.momDrop || 10, gpsMaxDist: val('pa_gps'), stagnationConquete: val('pa_stag'), versementValidation: $('#pa_vv').checked }, { close: false }); },
   cvalidate: function (x) { return run('commValidate', { org: x }); },
   cpay: function (x) { var amt = commSum(x, function (c) { return c.state === 'validée'; }); sheet('<h3>Régler les commissions · ' + esc(shortName(x)) + '</h3><div class="pass mt8"><div class="n">MONTANT VALIDÉ</div><div class="p">' + fmt(amt) + '</div></div><label class="f" for="cp_m">Mode de paiement</label><select id="cp_m" class="inp">' + ['Virement', 'Orange Money', 'MTN MoMo', 'Wave', 'Chèque'].map(function (m) { return '<option>' + m + '</option>'; }).join('') + '</select>' +
     '<label class="f" for="cp_p">Référence du justificatif (obligatoire)</label><input id="cp_p" class="inp" placeholder="N° d’ordre de virement / transaction"><div class="note mt8">Enregistrez le règlement après avoir effectué le paiement : l’application ne déclenche aucun virement.</div><button class="btn gold mt12" data-a="cpaygo" data-x="' + x + '">Enregistrer le règlement</button>'); },

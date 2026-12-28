@@ -330,3 +330,11 @@ body.cam-open{overflow:hidden}
 .oblg i{display:inline-block;width:20px;border-top:2px solid #1D1D22;vertical-align:middle;margin-right:6px}.oblg.d i{border-top:2px dashed #8A8F8B}.obx{font:11px Inter,sans-serif;fill:#6A706C}
 .obi{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.obi:last-child{border-bottom:0}
 .obi label{flex:1;font-size:14px}.obi label .xs{display:block;margin-top:2px}.obi .inp{width:96px;text-align:right;flex-shrink:0}
+
+/* Business Insights & Alertes */
+.bic{display:inline-flex;gap:7px;align-items:center;padding:8px 6px;color:#fff;font:600 12px/1 'Poppins';flex-shrink:0}.bic span{display:inline-flex;align-items:center;gap:3px}.bic i{width:8px;height:8px;border-radius:50%}
+.big+.big{margin-top:14px}.bih{display:flex;align-items:center;gap:7px;font:600 12.5px/1.3 'Poppins';margin-bottom:4px}.bih i{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.bil{font-size:14px;line-height:1.45;padding:7px 0 7px 16px;border-bottom:1px solid var(--line)}.bil:last-child{border-bottom:0}.bil[data-a],.bir[data-a]{cursor:pointer}
+.bit{font:600 13px/1 'Poppins';white-space:nowrap;flex-shrink:0}.bir{padding:8px 0}.bir .t{font-size:14px;font-weight:600;min-width:0}.bib{height:6px;border-radius:4px;background:#eef0ee;margin:6px 0 4px}.bib i{display:block;height:6px;border-radius:4px}
+.bia{padding-left:10px!important}
+.bigr .chart{display:block;max-width:640px;margin:0 auto;overflow:visible}
