@@ -1,15 +1,24 @@
 /* ============ Ventes : prix saisi, suivi du chiffre d'affaires, historique ============
-   À la vente : quantité et prix unitaire réel saisis par le vendeur (aucun prix rempli d'avance) ; total = quantité × prix.
+   À la vente : le prix conventionnel de la structure (fixé par le DCM) est affiché d'office ; le vendeur peut saisir le prix réel ; total = quantité × prix.
    Suivi : quantités et CA, au total, par acteur et par produit, avec le stock restant. Les calculs sont dans le moteur (salesSum). */
-/* f : vente en cours (UI.visit ou UI.sell) ; f.price : prix par pack, tapé par le vendeur */
-var saleLines = function (f) { return Object.keys(f.lines).filter(function (k) { return f.lines[k] > 0; }).map(function (k) { return { sku: k, packs: f.lines[k], price: (f.price || {})[k] || 0 }; }); };
+/* f : vente en cours (UI.visit ou UI.sell) ; f.seller : stock vendeur ; f.price : prix par pack tapé par le vendeur (absent : prix conventionnel) */
+var priceOf = function (f, sku) { var v = (f.price || {})[sku]; return v == null ? sellerConv(f.seller, sku) : v; };
+var saleLines = function (f) { return Object.keys(f.lines).filter(function (k) { return f.lines[k] > 0; }).map(function (k) { return { sku: k, packs: f.lines[k], price: priceOf(f, k) }; }); };
 var saleTotal = function (f) { return saleLines(f).reduce(function (a, l) { return a + l.packs * l.price; }, 0); };
 function priceError(f) { var l = saleLines(f).find(function (z) { return !z.price; }); return l ? 'Indiquez le prix de vente de ' + P(l.sku).short : null; }
 function priceBox(f, x) {
-  var n = f.lines[x.sku] || 0; if (!n) return ''; var v = (f.price || {})[x.sku] || 0, far = v && (v < x.pv * 0.5 || v > x.pv * 1.5);
-  return '<div class="prx"><label for="prx_' + x.sku + '">Prix de vente / pack</label><input class="inp" id="prx_' + x.sku + '" data-prx="' + x.sku + '" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="à saisir" value="' + (v || '') + '"><span>F</span><b>= ' + fmt(n * v) + '</b></div>' +
-    '<div class="xs ' + (far ? '' : 'muted') + '"' + (far ? ' style="color:#B83227"' : '') + '>' + (far ? 'Vérifiez ce prix : ' : '') + 'prix conseillé ' + fmt(x.pv) + '</div>';
+  var n = f.lines[x.sku] || 0; if (!n) return ''; var v = priceOf(f, x.sku), c = sellerConv(f.seller, x.sku), far = v && (v < c * 0.5 || v > c * 1.5);
+  return '<div class="prx"><label for="prx_' + x.sku + '">Prix réel / pack</label><input class="inp" id="prx_' + x.sku + '" data-prx="' + x.sku + '" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="à saisir" value="' + (v || '') + '"><span>F</span><b>= ' + fmt(n * v) + '</b></div>' +
+    '<div class="xs ' + (far ? '' : 'muted') + '"' + (far ? ' style="color:#B83227"' : '') + '>' + (far ? 'Vérifiez ce prix : ' : '') + 'prix conventionnel ' + fmt(c) + '</div>';
 }
+/* produits proposés à la vente : d'abord ceux du stock du vendeur ; les autres, repliés, servent seulement à noter une demande */
+function sellRows(f, seller, act, alc, info) {
+  f.seller = seller; var inn = [], out = [], wait = 0;
+  PRODUCTS.forEach(function (x) { var av = Math.floor(avail(seller, x.sku) / x.upp), n = f.lines[x.sku] || 0, off = x.alc && !alc, has = av > 0 || n > 0; if (!has && (f.wait || {})[x.sku]) wait = 1;
+    (has ? inn : out).push('<div class="it" style="padding:8px 0"><div style="flex:1"><div class="t">' + x.short + '</div><div class="xs muted">' + (n ? '' : fmt(sellerConv(seller, x.sku)) + ' / pack · ') + (info ? info(x) : '') + 'dispo ' + av + ' pk' + (off ? ' · <span style="color:#B83227">PDV sans licence alcool</span>' : '') + '</div>' + priceBox(f, x) + '</div>' + qtyBox(act, x.sku, n, av, off, x.short) + '</div>'); });
+  return (inn.length ? '<div class="list">' + inn.join('') + '</div>' : '<div class="small muted">Aucun produit disponible dans ce stock.</div>') + (out.length ? '<details class="mt8"' + (wait || f.outOpen ? ' open' : '') + '><summary class="small" data-out="1">Produits indisponibles (' + out.length + ') : noter une demande</summary><div class="list">' + out.join('') + '</div></details>' : '');
+}
+document.addEventListener('click', function (e) { var s = e.target.closest && e.target.closest('[data-out]'), f = UI.visit || UI.sell; if (s && f) f.outOpen = !s.parentElement.open; });
 document.addEventListener('input', function (e) {
   var k = e.target.dataset && e.target.dataset.prx, f = UI.visit || UI.sell; if (!k || !f) return;
   var v = parseInt(e.target.value.replace(/\D/g, ''), 10) || 0; (f.price || (f.price = {}))[k] = v; e.target.value = v || ''; renderKeep();

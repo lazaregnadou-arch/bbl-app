@@ -1,7 +1,7 @@
 /* ============ Objectifs et performances ============
    Tous les profils ont le même tableau de bord, limité à leur périmètre (droits appliqués par le serveur) :
-   DCM : tout le réseau ; commercial BBL : lui-même, ses structures et leurs commerciaux ; partenaire : son équipe et ses distributeurs ;
-   distributeur : son équipe ; commercial de structure : lui-même. « Fixer » : le DCM pour tous, une structure pour ses commerciaux.
+   DCM : tout le réseau ; commercial BBL : lui-même, ses structures et leurs commerciaux ; partenaire ou
+   distributeur : son équipe ; commercial de structure : lui-même. « Fixer » : le DCM seul ; « Répartir » (reseau.js) : la structure entre ses commerciaux.
    Les calculs (prorata, R/O, tendance, consolidation, courbes) sont dans le moteur : goalReport, goalSeries, goalKids. */
 var OB_PER = [['mois', 'Mois'], ['trimestre', 'Trimestre'], ['annee', 'Année']];
 function obTab() { var r = ROLE(); UI[r === 'manager' ? 'mgr' : r === 'commercial' ? 'com' : r === 'cdi' ? 'cdi' : 'org'] = 'obj'; }
@@ -14,15 +14,17 @@ var obV = function (n, unit) { return unit === 'F' ? fmtN(n) + ' F' : n1(n) + (u
 /* acteur du compte connecté ('' : DCM, vue d'ensemble) */
 function obMe() { var r = ROLE(); return r === 'commercial' ? S.session.com : r === 'cdi' ? S.session.cdi : r === 'distributeur' || r === 'partenaire' ? (curOrg() || {}).id || '' : ''; }
 function obActors() {
-  var o = function (t) { return ACTORS().filter(function (x) { return x.type === t; }); }, me = obMe(), dcm = ROLE() === 'manager', com = ROLE() === 'commercial', up = me && org(me) ? org(me).partner : null;
+  var o = function (t) { return ACTORS().filter(function (x) { return x.type === t; }); }, me = obMe(), dcm = ROLE() === 'manager', com = ROLE() === 'commercial';
   var T = S.users.filter(function (u) { return u.role === 'CDI' && u.status !== 'inactif' && u.id !== me; }).map(function (u) { return { id: u.id, name: u.name, org: u.org }; });
-  var F = function (t) { return ROLE() === 'cdi' ? [] : o(t).filter(function (x) { return x.id !== me && x.id !== up; }); };
+  var F = function (t) { return ROLE() === 'cdi' ? [] : o(t).filter(function (x) { return x.id !== me; }); };
   var L = [['Commerciaux BBL', dcm ? COMS() : com ? [user(me)] : [], 'Commercial BBL'], ['Partenaires', F('Partenaire'), 'Partenaire'], ['Distributeurs', F('Distributeur'), 'Distributeur'], ['Commerciaux des structures', ROLE() === 'cdi' ? [] : T, 'Commercial de structure']];
   if (me && !com) L.unshift(['Moi', [org(me) || user(me)], org(me) ? org(me).type : 'Commercial de structure']); return L;
 }
 function obFind(id) { var r = null; if (id) obActors().forEach(function (g) { g[1].forEach(function (x) { if (x && x.id === id) r = { id: id, name: x.name, kind: g[2] + (x.org && x.org !== 'dir' && user(id) ? ' · ' + shortName(x.org) : '') }; }); }); return r; }
 /* acteurs dont le compte connecté peut fixer les objectifs */
-var obCanSet = function (id) { var u = user(id); return ROLE() === 'manager' || !!(u && u.role === 'CDI' && org(obMe()) && u.org === obMe()); };
+var obCanSet = function (id) { return ROLE() === 'manager' && (user(id) || {}).role !== 'CDI'; };
+/* prix servant au CA prévu : prix conventionnel de la structure à la date de l'objectif, sinon prix du catalogue */
+function obPx(id, m) { var px = {}; PRODUCTS.forEach(function (p) { px[p.sku] = org(id) ? convPrice(id, p.sku, Math.max(ymRange(m)[0], now())) : p.pv; }); return px; }
 /* liste de choix ; k : réglage modifié dans UI.ob */
 function obSel(k, label, opts, cur) { return '<div><label class="f" for="ob_' + k + '">' + label + '</label><select class="inp" id="ob_' + k + '" data-ob="' + k + '">' + opts.map(function (o) { return o.g ? '<optgroup label="' + o.g + '">' + o.l.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === cur ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</optgroup>' : '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></div>'; }
 function obActSel(act, empty, only) { var G = obActors().map(function (g) { return { g: g[0], l: g[1].filter(function (x) { return !only || only(x.id); }).map(function (x) { return [x.id, x.name + (x.org && x.org !== 'dir' && user(x.id) && org(x.org) ? ' (' + shortName(x.org) + ')' : '')]; }) }; }).filter(function (g) { return g.l.length; });
@@ -88,16 +90,16 @@ var obRow = function (R, k) { return R.rows.find(function (z) { return z.k === k
 function obSummary(id) { var R = goalReport(id, [ymOf()]), L = R.rows.slice(0, 4).filter(function (r) { return r.obj; }); return '<div class="card mt8"><b>Mes performances · ' + ymFull(ymOf()) + '</b><div class="mt12">' + L.map(function (r) { return obLine(r, esc(r.label)); }).join('') + '</div><button class="btn line mt12" data-a="obme">Voir mon tableau de bord</button></div>'; }
 /* écran commun à tous les profils */
 function mObj() {
-  var U = obU(), me = obMe(), can = obActors().some(function (g) { return g[1].some(function (x) { return obCanSet(x.id); }); }); if (!obFind(U.act)) U.act = me; if (!can) U.m = 'suivi';
-  return (can ? '<div class="seg mb8">' + [['suivi', 'Suivi'], ['fixer', me ? 'Objectifs de mon équipe' : 'Fixer les objectifs']].map(function (x) { return '<button class="' + (U.m === x[0] ? 'on' : '') + '" data-a="obset" data-x="m:' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' : '') + (U.m === 'fixer' ? obForm(U) : obSuivi(U));
+  var U = obU(), me = obMe(), T = ROLE() === 'manager' ? [['suivi', 'Suivi'], ['fixer', 'Fixer'], ['split', 'Répartir']] : isStruct() ? [['suivi', 'Suivi'], ['split', 'Répartir mon objectif']] : []; if (!obFind(U.act)) U.act = me; if (!T.some(function (t) { return t[0] === U.m; })) U.m = 'suivi';
+  return (T.length ? '<div class="seg mb8">' + T.map(function (x) { return '<button class="' + (U.m === x[0] ? 'on' : '') + '" data-a="obset" data-x="m:' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' : '') + (U.m === 'fixer' ? obForm(U) : U.m === 'split' ? obSplit(U) : obSuivi(U));
 }
 function obIndSel(U) { return obSel('ind', 'Indicateur', [['ca', 'Chiffre d’affaires'], ['visites', 'Visites terrain'], ['nouveaux', 'Nouveaux PDV'], ['packs', 'Ventes, tous produits (packs)'], { g: 'Ventes par produit', l: PRODUCTS.map(function (p) { return ['q:' + p.sku, p.short]; }) }], U.ind); }
 /* groupe d'acteurs distincts : total consolidé puis chacun, du plus en retard au plus avancé */
-function obGroup(title, ids, U, M, total) {
+function obGroup(title, ids, U, M, total, whole) { // whole : réalisé de la structure, pour la contribution de chacun
   if (!ids.length) return ''; var G = goalReport(ids, M), g = obRow(G, U.ind), rk = function (r) { return r.ro == null ? 1e9 : r.ro; };
   var L = ids.map(function (id) { return { id: id, r: obRow(goalReport(id, M), U.ind) }; }).sort(function (a, b) { return rk(a.r) - rk(b.r) || a.r.gap - b.r.gap; });
   return '<div class="sec-t">' + title + '</div><div class="card">' + (ids.length > 1 ? '<div class="obs">' + obLine(g, total || 'Total consolidé', obPart(g, G)) + '</div>' : '') +
-    L.map(function (z) { var a = obFind(z.id); return obLine(z.r, esc(a ? a.name : z.id), a ? esc(a.kind) : '', 'data-a="obact" data-x="' + esc(z.id) + '"'); }).join('') + '</div>';
+    L.map(function (z) { var a = obFind(z.id); return obLine(z.r, esc(a ? a.name : z.id), (a ? esc(a.kind) : '') + (whole ? ' · contribution ' + obPct(Math.round(z.r.real / whole * 1000) / 10) : ''), 'data-a="obact" data-x="' + esc(z.id) + '"'); }).join('') + '</div>';
 }
 /* acteurs sous 95 % : à traiter en priorité */
 function obLate(ids, U, M) {
@@ -110,16 +112,17 @@ function obSuivi(U) {
   var M = goalMonths(U.per, U.ym), me = obMe(), a = obFind(U.act), top = '<div class="card">' + obPeriod(U) + obActSel(U.act, me ? '' : 'Tout le réseau') + obIndSel(U) + '</div>', ids = function (L) { return L.map(function (x) { return x.id; }); };
   if (!a) { var G = obActors(); return top + obLate(ids(G[1][1]).concat(ids(G[2][1])), U, M) + obGroup('Commerciaux BBL', ids(G[0][1]), U, M) + obGroup('Partenaires', ids(G[1][1]), U, M) + obGroup('Distributeurs', ids(G[2][1]), U, M) +
     '<p class="xs muted">Touchez un acteur pour ouvrir son tableau de bord et voir ses propres rattachements. Les ventes des partenaires et distributeurs sont déjà comprises dans celles de leur commercial BBL : n’additionnez pas les trois totaux.</p>'; }
-  var R = goalReport(a.id, M), r = obRow(R, U.ind), K = goalKids(a.id), seen = function (id) { return !!obFind(id); }, orgs = K.orgs.filter(seen), team = K.team.filter(seen), isOrg = !!org(a.id), sub = [], n = 0;
+  var R = goalReport(a.id, M), r = obRow(R, U.ind), K = goalKids(a.id), seen = function (id) { return !!obFind(id); }, orgs = K.orgs.filter(seen), team = K.team.filter(seen), isOrg = !!org(a.id), cdi = (user(a.id) || {}).role === 'CDI', sub = [], n = 0;
   orgs.forEach(function (o) { sub = sub.concat(goalKids(o).team.filter(seen)); });
   var line = function (x) { return obLine(x, esc(x.label), '', 'data-a="obset" data-x="ind:' + x.k + '"'); }, prod = R.rows.slice(4).filter(function (x) { return x.obj || x.real; });
   var h = top + '<div class="sec-t">' + esc(a.name) + ' · ' + obPer(U) + '</div>' + (R.fixed ? '' : '<div class="note mb8">Aucun objectif fixé pour cette période : seul le réalisé est affiché.</div>') + obFull(r, R, a.id, M, U);
   if (orgs.length || team.length) h += obLate(orgs.concat(team, sub), U, M);
-  if (orgs.length) h += obGroup(isOrg ? 'Distributeurs rattachés' : 'Partenaires et distributeurs rattachés', orgs, U, M) + (isOrg ? '<div class="card">' + (function () { var N = goalReport([a.id].concat(orgs), M), x = obRow(N, U.ind); return obLine(x, 'Total du réseau', obPart(x, N) || esc(a.name) + ' et ses distributeurs'); })() + '</div>' : '');
-  h += obGroup('Commerciaux rattachés', team, U, M);
+  if (orgs.length) h += obGroup('Partenaires et distributeurs rattachés', orgs, U, M);
+  if (isOrg && U.per === 'mois' && (isStruct() || ROLE() === 'manager')) { var sp = goalSplitOf(a.id, U.ym).st; if (sp) h += '<div class="card flat row between" style="gap:8px"><b class="small">Répartition entre ses commerciaux</b><button class="chip ' + SP_ST[sp][1] + '" data-a="spgo" data-x="' + a.id + '|' + U.ym + '">' + SP_ST[sp][0] + ' ›</button></div>'; }
+  h += obGroup('Commerciaux rattachés', team, U, M, '', r.real);
   if (team.length && r.real && U.ind !== 'nouveaux' && U.ind !== 'visites') { n = r.real - goalReport(team, M).rows.filter(function (x) { return x.k === U.ind; }).reduce(function (t, x) { return t + (x.actors === team.length && x.months === r.months ? x.real : NaN); }, 0); if (n > 0) h += '<p class="xs muted">Vendu en dehors de ces commerciaux : ' + obV(n, r.unit) + '. C’est compris dans son total.</p>'; }
   h += '<div class="sec-t">Tous les indicateurs</div><div class="card">' + R.rows.slice(0, 4).map(line).join('') + '</div>' + (prod.length ? '<div class="sec-t">Par produit</div><div class="card">' + prod.map(line).join('') + '</div>' : '');
-  return h + (obCanSet(a.id) ? '<button class="btn line" data-a="obset" data-x="m:fixer">Modifier ses objectifs</button>' : '') + '<p class="xs muted mt8">' + (isOrg ? 'Le réalisé de la structure comprend celui de ses commerciaux : il n’est compté qu’une fois.' : user(a.id) && user(a.id).role === 'COM' ? 'Ventes et nouveaux PDV : tout le portefeuille du commercial, structures comprises, comptés une seule fois. Visites : les siennes.' : 'Visites, ventes et nouveaux PDV faits par ce commercial.') + ' Un nouveau PDV compte s’il a été créé dans la période et a déjà acheté.</p>';
+  return h + (obCanSet(a.id) ? '<button class="btn line" data-a="obset" data-x="m:fixer">Modifier ses objectifs</button>' : cdi && (isStruct() || ROLE() === 'manager') ? '<button class="btn line" data-a="spgo" data-x="' + user(a.id).org + '|' + (U.per === 'mois' ? U.ym : ymOf()) + '">Répartition de sa structure</button>' : '') + '<p class="xs muted mt8">' + (isOrg ? 'Le réalisé de la structure comprend celui de ses commerciaux : il n’est compté qu’une fois.' : user(a.id) && user(a.id).role === 'COM' ? 'Ventes et nouveaux PDV : tout le portefeuille du commercial, structures comprises, comptés une seule fois. Visites : les siennes.' : 'Visites, ventes et nouveaux PDV faits par ce commercial.') + ' Un nouveau PDV compte s’il a été créé dans la période et a déjà acheté.</p>';
 }
 /* saisie en cours, gardée quand l'écran se redessine ; abandonnée si l'acteur ou la période change */
 function obDraft(U, M) { var key = U.act + '|' + M.join(); if (!UI.obf || UI.obf.key !== key) { var g = M.map(function (m) { return goalOf(U.act, m); }).filter(Boolean)[0]; UI.obf = obFill(key, g); } return UI.obf; }
@@ -135,15 +138,14 @@ function obForm(U) {
   if (!M.length) return h + '<div class="note">Cette période est passée. Touchez un mois du tableau pour le consulter ou le corriger.</div>';
   var D = obDraft(U, M), gs = M.map(function (m) { return goalOf(a.id, m); }), same = function (x, y) { return JSON.stringify([x.visites, x.nouveaux, x.qty]) === JSON.stringify([y.visites, y.nouveaux, y.qty]); }, set = gs.filter(Boolean), pv = obPrev(a.id, M[0]);
   var num = function (id, label, v) { return '<div class="obi"><label for="' + id + '">' + label + '</label><input class="inp" id="' + id + '" data-obi="1" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="0" value="' + (v || '') + '"></div>'; };
+  var px = obPx(a.id, M[0]), ca = goalCa(obKnown(D.qty), px);
   h += '<div class="note g mb8">Objectifs <b>par mois</b> de <b>' + esc(a.name) + '</b> pour : <b>' + M.map(ymName).join(', ') + ' ' + U.ym.slice(0, 4) + '</b>.' + (M.length < all.length ? ' Les mois passés ne sont pas modifiés.' : '') + (set.length && set.length < M.length || set.some(function (g) { return !same(g, set[0]); }) ? ' Ces mois n’ont pas tous les mêmes objectifs : enregistrer les remplacera.' : '') + '</div>';
-  var so = (user(a.id) || {}).role === 'CDI' ? org(user(a.id).org) : null, sg = so && goalOf(so.id, M[0]);
-  if (sg) { var oth = goalKids(so.id).team.filter(function (x) { return x !== a.id; }).reduce(function (t, x) { return t + goalVal(goalOf(x, M[0]), 'packs'); }, 0); h += '<div class="note mb8">Objectif de ' + esc(shortName(so.id)) + ' en ' + ymName(M[0]).toLowerCase() + ' : ' + obV(goalVal(sg, 'packs'), 'pk') + '. Déjà confié à ses autres commerciaux : ' + obV(oth, 'pk') + '.</div>'; }
   if (pv && !set.length) h += '<button class="btn line mb8" data-a="obcopy" data-x="' + pv + '">Reprendre ceux de ' + ymFull(pv).toLowerCase() + '</button>';
   h += '<div class="card"><b>Terrain</b>' + num('ob_v', 'Visites terrain par mois', D.visites) + num('ob_n', 'Nouveaux PDV à recruter par mois', D.nouveaux) + '</div>' +
-    '<div class="card"><b>Ventes par produit</b><div class="xs muted">Quantité par mois, en packs</div>' + PRODUCTS.map(function (p) { return num('ob_q_' + p.sku, esc(p.short) + '<span class="xs muted">' + fmt(p.pv) + ' / pack</span><span class="xs" id="ob_s_' + p.sku + '">' + obSub(p, D) + '</span>', D.qty[p.sku]); }).join('') + '</div>' +
-    '<div class="kpi dk"><div class="l">CA PRÉVISIONNEL PAR MOIS</div><div class="v" id="ob_ca">' + fmt(goalCa(obKnown(D.qty))) + '</div><div class="xs" style="color:#C9C6BE">Calculé : quantités × prix conseillés du catalogue' + (M.length > 1 ? '<br>Total pour ' + M.length + ' mois : <span id="ob_cat">' + fmt(goalCa(obKnown(D.qty)) * M.length) + '</span>' : '') + '</div></div>';
+    '<div class="card"><b>Ventes par produit</b><div class="xs muted">Quantité par mois, en packs</div>' + PRODUCTS.map(function (p) { return num('ob_q_' + p.sku, esc(p.short) + '<span class="xs muted">' + fmt(px[p.sku]) + ' / pack</span><span class="xs" id="ob_s_' + p.sku + '">' + obSub(p, D, px) + '</span>', D.qty[p.sku]); }).join('') + '</div>' +
+    '<div class="kpi dk"><div class="l">CA PRÉVISIONNEL PAR MOIS</div><div class="v" id="ob_ca">' + fmt(ca) + '</div><div class="xs" style="color:#C9C6BE">Calculé : quantités × ' + (org(a.id) ? 'prix conventionnels de la structure' : 'prix du catalogue') + (M.length > 1 ? '<br>Total pour ' + M.length + ' mois : <span id="ob_cat">' + fmt(ca * M.length) + '</span>' : '') + '</div></div>';
   var last = set.length ? set[0] : null;
-  return h + '<button class="btn gold mt12" data-a="obsave">Enregistrer les objectifs</button>' + (last ? '<p class="xs muted mt8">Dernier enregistrement : ' + dt(last.at) + ' · ' + esc(last.by || '') + (last.ca !== goalCa(last.qty) ? ' · CA enregistré ' + fmt(last.ca) + ' (les prix du catalogue ont changé depuis)' : '') + '</p>' : '') + obDays();
+  return h + '<button class="btn gold mt12" data-a="obsave">Enregistrer les objectifs</button>' + (last ? '<p class="xs muted mt8">Dernier enregistrement : ' + dt(last.at) + ' · ' + esc(last.by || '') + (last.ca !== goalCa(last.qty, px) ? ' · CA enregistré ' + fmt(last.ca) + ' (les prix ont changé depuis)' : '') + '</p>' : '') + obDays();
 }
 /* jours d'activité servant au prorata (DCM) */
 function obDays() { if (ROLE() !== 'manager') return ''; var w = workDays(); return '<div class="card mt12"><b class="small">Jours d’activité</b><div class="xs muted">Ils servent à répartir tous les objectifs par jour et par semaine.</div><div class="row mt8" style="gap:6px;flex-wrap:wrap">' + [1, 2, 3, 4, 5, 6, 0].map(function (d) { var on = w.indexOf(d) >= 0; return '<button class="chip ' + (on ? 'g' : 'n') + '" aria-pressed="' + on + '" data-a="obday" data-x="' + d + '">' + ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'][d] + '</button>'; }).join('') + '</div></div>' + obHol(); }
@@ -151,11 +153,11 @@ function obDays() { if (ROLE() !== 'manager') return ''; var w = workDays(); ret
 function obHol() { var y = obU().ym.slice(0, 4), H = (S.params.holidays || []).filter(function (d) { return d.slice(0, 4) === y; }), miss = fixedHolidays(+y).filter(function (d) { return H.indexOf(d) < 0; }).length;
   return '<div class="card"><b class="small">Jours fériés et chômés ' + y + '</b><div class="xs muted">Aucun objectif n’est attendu ces jours-là.</div><div class="row wrap mt8" style="gap:6px">' + (H.map(function (d) { return '<button class="chip y" data-a="obhol" data-x="' + d + '" aria-label="Retirer le ' + d + '">' + new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', weekday: 'short', timeZone: 'UTC' }) + ' ✕</button>'; }).join('') || '<span class="small muted">Aucun pour l’instant.</span>') + '</div>' +
     (miss ? '<button class="btn line mt12" data-a="obholfix" data-x="' + y + '">Ajouter les jours fériés légaux de ' + y + '</button><p class="xs muted mt8">Fêtes musulmanes non comprises (dates variables) : ajoutez-les ci-dessous.</p>' : '') + '<div class="row mt12" style="gap:8px"><input type="date" class="inp" id="ob_hd" aria-label="Jour à ajouter" style="flex:1"><button class="btn sm" style="width:auto" data-a="obholadd">Ajouter</button></div></div>'; }
-var obSub = function (p, D) { return D.qty[p.sku] ? '= ' + fmt(D.qty[p.sku] * p.pv) : ''; };
+var obSub = function (p, D, px) { return D.qty[p.sku] ? '= ' + fmt(D.qty[p.sku] * px[p.sku]) : ''; };
 document.addEventListener('input', function (e) {
-  var el = e.target, D = UI.obf; if (!el.dataset || !el.dataset.obi || !D) return; var v = parseInt(el.value.replace(/\D/g, ''), 10) || 0; el.value = v || '';
-  if (el.id === 'ob_v') D.visites = v; else if (el.id === 'ob_n') D.nouveaux = v; else { var p = P(el.id.slice(5)); D.qty[p.sku] = v; $('#ob_s_' + p.sku).textContent = obSub(p, D); }
-  var ca = goalCa(obKnown(D.qty)), t = $('#ob_cat'); $('#ob_ca').textContent = fmt(ca); if (t) t.textContent = fmt(ca * obTarget(obU()).length);
+  var el = e.target, D = UI.obf; if (!el.dataset || !el.dataset.obi || !D) return; var px = obPx(obU().act, obTarget(obU())[0]); var v = parseInt(el.value.replace(/\D/g, ''), 10) || 0; el.value = v || '';
+  if (el.id === 'ob_v') D.visites = v; else if (el.id === 'ob_n') D.nouveaux = v; else { var p = P(el.id.slice(5)); D.qty[p.sku] = v; $('#ob_s_' + p.sku).textContent = obSub(p, D, px); }
+  var ca = goalCa(obKnown(D.qty), px), t = $('#ob_cat'); $('#ob_ca').textContent = fmt(ca); if (t) t.textContent = fmt(ca * obTarget(obU()).length);
 });
 document.addEventListener('change', function (e) {
   var k = e.target.dataset && e.target.dataset.ob; if (!k) return; var U = Object.assign({}, obU()), v = e.target.value;
