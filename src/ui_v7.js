@@ -254,11 +254,10 @@ function vNational() {
   var r = ROLE(); var tabs = r === 'rcom' ? [['vis', 'Visibilité'], ['rpt', 'Rapports IA']] : r === 'dg' ? [['dash', 'Tableau de bord'], ['val', 'Entrées à valider' + entryBadge()], ['ventes', 'Ventes'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['stock', 'Stocks'], ['map', 'Carte'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports reçus']]
     : [['dash', 'Tableau de bord'], ['ventes', 'Ventes'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['rpt', 'Rapports reçus']];
   if (!tabs.some(function (t) { return t[0] === UI.nat; })) UI.nat = tabs[0][0];
-  var al = r === 'rcom' ? [] : computeAlerts();
   var V = { val: entryPanel, ventes: ventesAll, vis: visModule, rpt: reportsPanel, hours: function () { return hoursPanel(); }, dash: mDash, bi: mBI, fin: mFin, comm: mComm, stock: mStock, map: mMap }[UI.nat];
   var sub = { dg: 'Directeur Général · vue nationale 360° (validations métier selon circuits)', daf: 'DAF · consultation nationale finance, stocks et visibilité', rcom: 'Directrice Communication · visibilité commerciale nationale' }[r];
   return brandHdr(sub, bell(r)) + '<main>' + '<div class="tabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="' + (UI.nat === t[0] ? 'on' : '') + '" data-a="tab" data-x="nat:' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-    (r !== 'rcom' && UI.nat !== 'val' && UI.nat !== 'ventes' && UI.nat !== 'vis' && UI.nat !== 'rpt' && UI.nat !== 'hours' ? '<div class="note mb8">Consultation : les actions de validation et de modification restent réservées aux profils habilités ; le serveur refuse toute opération non autorisée.</div>' : '') + V(al) + '</main>';
+    (r !== 'rcom' && UI.nat !== 'val' && UI.nat !== 'ventes' && UI.nat !== 'vis' && UI.nat !== 'rpt' && UI.nat !== 'hours' ? '<div class="note mb8">Consultation : les actions de validation et de modification restent réservées aux profils habilités ; le serveur refuse toute opération non autorisée.</div>' : '') + V() + '</main>';
 }
 
 /* ====================== GESTIONNAIRES (consultation uniquement) ======================
@@ -289,11 +288,12 @@ function vGest() {
 }
 function gSum(c) { if (!c.senior) return portfolioSummary(c.pf.id); var s = portfolioSummary(null); var ids = gestOrgs(c).map(function (o) { return o.id; }); s.orgs = s.orgs.filter(function (r) { return ids.indexOf(r.id) >= 0; });
   ['pdvs', 'ca30', 'packs30', 'enc30', 'due', 'overdue', 'commDue', 'commPaid', 'stockPacks'].forEach(function (k) { s.totals[k] = s.orgs.reduce(function (a, r) { return a + r[k]; }, 0); }); return s; }
-function gDash(c) {
+function gDash() { return pilotage(); }
+function gResume(c) { // résumé financier du périmètre, en tête de « Finances »
   var s = gSum(c), t = s.totals; var tile = function (l, v, dk) { return '<div class="kpi' + (dk ? ' dk' : '') + '"><div class="l">' + l + '</div><div class="v">' + v + '</div></div>'; };
   var perPf = c.senior ? '<div class="card" style="overflow-x:auto"><b class="small">Vue consolidée des portefeuilles</b>' + htmlTbl(['Portefeuille', 'Gestionnaire(s)', 'Structures', 'CA 30 j', 'Encaissé 30 j', 'Reste à reverser', 'Échu', 'Commissions dues'],
     (S.portfolios || []).map(function (p) { var x = portfolioSummary(p.id); return [p.name, x.gest.join(', ') || '— aucun', x.orgs.length, fmt(x.totals.ca30), fmt(x.totals.enc30), fmt(x.totals.due), fmt(x.totals.overdue), fmt(x.totals.commDue)]; })) + '</div>' : '';
-  return gestFilters(c) + '<div class="grid2">' + tile('CA 30 jours', fmtM(t.ca30) + ' F', true) + tile('Encaissements 30 j', fmtM(t.enc30) + ' F') + '</div><div class="grid3 mt8">' + tile('Reste à reverser', fmtM(t.due)) + tile('Dont échu', fmtM(t.overdue)) + tile('Commissions dues', fmtM(t.commDue)) +
+  return '<div class="grid2">' + tile('CA 30 jours', fmtM(t.ca30) + ' F', true) + tile('Encaissements 30 j', fmtM(t.enc30) + ' F') + '</div><div class="grid3 mt8">' + tile('Reste à reverser', fmtM(t.due)) + tile('Dont échu', fmtM(t.overdue)) + tile('Commissions dues', fmtM(t.commDue)) +
     tile('Structures', s.orgs.length) + tile('PDV', t.pdvs) + tile('Stock (packs)', fmtN(t.stockPacks)) + '</div>' + perPf + exportLinks(c);
 }
 function gActors(c) { var s = gSum(c);
@@ -342,7 +342,7 @@ function gStockList(c) { var orgs = gestOrgs(c);
 }
 function gFin(c) { var ids = gestOrgs(c).map(function (o) { return o.id; }); var inn = function (x) { return ids.indexOf(x) >= 0; };
   var vers = S.versements.filter(function (v) { return inn(v.org); }).sort(function (a, b) { return b.ts - a.ts; }).slice(0, 40); var comm = S.comm.filter(function (x) { return inn(x.ben) && x.state !== 'réglée'; }); var pays = S.payments.filter(function (p) { return inn(p.ben); }).slice().reverse().slice(0, 20);
-  return gestFilters(c) + debtAdmin(function (l) { return l.indexOf('org:') === 0 && inn(l.slice(4)); }) + '<div class="card" style="overflow-x:auto"><b class="small">Créances par structure</b>' + htmlTbl(['Structure', 'Reste à reverser', 'Dont échu', 'Versements à confirmer'], ids.map(function (o) { return [shortName(o), fmt(dueOf(o)), fmt(overdueOf(o)), fmt(pendingVersOf(o))]; })) + '</div>' +
+  return gestFilters(c) + gResume(c) + '<div class="mt12"></div>' + debtAdmin(function (l) { return l.indexOf('org:') === 0 && inn(l.slice(4)); }) + '<div class="card" style="overflow-x:auto"><b class="small">Créances par structure</b>' + htmlTbl(['Structure', 'Reste à reverser', 'Dont échu', 'Versements à confirmer'], ids.map(function (o) { return [shortName(o), fmt(dueOf(o)), fmt(overdueOf(o)), fmt(pendingVersOf(o))]; })) + '</div>' +
     '<div class="sec-t">Versements et avoirs</div><div class="card list">' + (vers.map(function (v) { return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + esc(shortName(v.org)) + ' · ' + esc(v.mode || '') + '<div class="xs muted">' + dt(v.ts) + ' · ' + esc(v.id) + '</div></div><b class="small">' + fmt(v.amount) + '</b><span class="chip n" style="margin-left:6px">' + esc(v.status) + '</span></div>'; }).join('') || '<div class="small muted">Aucun</div>') + '</div>' +
     '<div class="sec-t">Commissions non réglées</div><div class="card list">' + (['provisoire', 'acquise', 'validée'].map(function (st) { var L = comm.filter(function (x) { return x.state === st; }); return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + st + '</div><b class="small">' + fmt(L.reduce(function (a, x) { return a + x.amount; }, 0)) + '</b></div>'; }).join('')) + '</div>' +
     '<div class="sec-t">Règlements de commissions</div><div class="card list">' + (pays.map(function (p) { return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + esc(shortName(p.ben)) + ' · ' + esc(p.ref) + '<div class="xs muted">' + dt(p.ts) + ' · ' + esc(p.mode) + '</div></div><b class="small">' + fmt(p.amount) + '</b></div>'; }).join('') || '<div class="small muted">Aucun</div>') + '</div>' + exportLinks(c);
@@ -456,7 +456,7 @@ function accSheet() {
 async function accReload() { try { UI.acc = (await api('admin/users')).users; } catch (e) { toast(e.message); } }
 
 /* ---------- Commercial BBL : identification du point de vente au début de la visite (nouveau ou déjà enregistré ?) ---------- */
-function keepIdent() { var V = UI.visit; if (!V) return; var I = V.ident = V.ident || {}; [['name', 'vi_n'], ['tel', 'vi_t'], ['type', 'vi_ty'], ['classe', 'vi_cl'], ['city', 'vi_ci'], ['commune', 'vi_co'], ['org', 'vi_o']].forEach(function (x) { var e = document.getElementById(x[1]); if (e) I[x[0]] = e.value; }); var a = document.getElementById('vi_alc'); if (a) I.alc = a.checked; return I; }
+function keepIdent() { var V = UI.visit; if (!V) return; var I = V.ident = V.ident || {}; [['name', 'vi_n'], ['tel', 'vi_t'], ['gerant', 'vi_g'], ['type', 'vi_ty'], ['classe', 'vi_cl'], ['city', 'vi_ci'], ['commune', 'vi_co'], ['org', 'vi_o']].forEach(function (x) { var e = document.getElementById(x[1]); if (e) I[x[0]] = e.value; }); var a = document.getElementById('vi_alc'); if (a) I.alc = a.checked; return I; }
 /* première question de la visite : nouveau ou ancien point de vente */
 function visitNature(V) {
   return '<div class="card"><b>Ce point de vente est :</b><div class="grid2 mt8">' + [['nouveau', 'Nouveau PDV', 'jamais enregistré'], ['ancien', 'Ancien PDV', 'déjà dans ma liste']].map(function (x) {
@@ -464,10 +464,10 @@ function visitNature(V) {
 }
 function visitIdent(V) {
   var I = V.ident || {}; var g = V.gps; var me = user(S.session.com) || {}; var mine = S.orgs.filter(function (o) { return o.com === me.id; }).concat(S.orgs.filter(function (o) { return o.type === 'BBL'; })); // ses structures, puis BBL en direct (toujours possible)
-  var h = '<div class="card"><b class="small">Nouveau point de vente</b><p class="xs muted">Photo de la façade, nom et téléphone. L’application vérifie d’abord qu’il n’est pas déjà enregistré, puis vous le créez.</p>' +
+  var h = '<div class="card"><b class="small">Nouveau point de vente</b><p class="xs muted">Photo de la façade, nom, gérant et téléphone. L’application vérifie d’abord qu’il n’est pas déjà enregistré, puis vous le créez.</p>' +
     '<label class="photo-drop mt8" style="' + (V.photo ? 'padding:8px' : '') + '">' + (V.photo ? '<img src="' + V.photo + '" alt="Photo du point de vente" style="width:100%;height:auto;border-radius:12px;border:0">' : '<div>' + ic('cam', 36) + '</div><b>Photo de la façade</b>') + '<input type="file" accept="image/*" capture="environment" class="hide" data-ch="vidphoto"></label>' +
     '<div class="row between mt8"><span class="small">Position GPS</span><b class="small">' + (!g ? '<span class="pulse">capture en cours…</span>' : g.err ? '<span style="color:#B83227">' + esc(g.err) + '</span>' : '±' + g.acc + ' m' + (g.demo ? ' (simulé)' : '')) + '</b></div>' +
-    '<div class="grid2">' + field('vi_n', 'Nom du point de vente', I.name, ' placeholder="ex. Maquis Le Baobab"') + field('vi_t', 'Téléphone du responsable', I.tel, ' inputmode="tel" placeholder="07 00 00 00 00"') + '</div>' +
+    '<div class="grid2">' + field('vi_n', 'Nom du point de vente', I.name, ' placeholder="ex. Maquis Le Baobab"') + field('vi_g', 'Nom du gérant', I.gerant, ' maxlength="80"') + field('vi_t', 'Téléphone du gérant', I.tel, ' inputmode="tel" placeholder="07 00 00 00 00"') + '</div>' +
     (DEMO() && !V.photo ? '<button class="xs muted mt8" data-a="vidfake">Utiliser une photo fictive (démonstration)</button>' : '') +
     '<button class="btn gold mt12" data-a="vident">Continuer</button></div>';
   var M = V.match; if (!M) return h;
@@ -476,6 +476,8 @@ function visitIdent(V) {
   if (sure.length && sure[0].mine && !V.forceNew) return h + '<div class="card" style="border-color:#2e7d32"><b class="small">Point de vente reconnu</b><div class="list">' + line(sure[0], true) + '</div><button class="btn gold mt8" data-a="vuse" data-x="' + sure[0].id + '">Continuer la visite chez ' + esc(sure[0].name) + '</button>' + (M.length > 1 ? '<p class="xs muted mt8">Autres ressemblances :</p><div class="list">' + M.slice(1).map(function (c) { return line(c, true); }).join('') + '</div>' : '') + '<button class="btn line sm mt8" data-a="vnew">Ce n’est pas lui : nouveau point de vente</button></div>';
   if (sure.length && !V.forceNew) return h + '<div class="card" style="border-color:#B83227"><b class="small">Ce point de vente semble déjà enregistré</b><div class="list">' + sure.map(function (c) { return line(c, false); }).join('') + '</div><p class="xs muted mt8">Il est suivi par un autre commercial BBL : signalez-le au DCM plutôt que de le recréer.</p><button class="btn line sm mt8" data-a="vnew">Je confirme : c’est un autre point de vente</button></div>';
   if (poss.length && !V.forceNew) return h + '<div class="card" style="border-color:#E59A12"><b class="small">Est-ce l’un de ces points de vente ?</b><div class="list">' + poss.map(function (c) { return line(c, true); }).join('') + '</div><button class="btn line mt8" data-a="vnew">Non, c’est un nouveau point de vente</button></div>';
+  // voisins sans autre point commun : simple information, jamais un soupçon de doublon
+  var nb = M.filter(function (c) { return c.level === 'proche'; }); if (nb.length && !V.forceNew) h += '<div class="card flat"><b class="small">PDV déjà enregistrés à côté</b><p class="xs muted">Même endroit, mais rien d’autre en commun. Continuez si le vôtre est différent.</p><div class="list">' + nb.map(function (c) { return line(c, true); }).join('') + '</div></div>';
   // aucune correspondance (ou confirmé nouveau) : création pendant la visite
   var city = I.city || me.city || 'Abidjan';
   return h + '<div class="card"><b class="small">Compléter la fiche</b><p class="xs muted">Aucun PDV enregistré ne correspond' + (V.forceNew ? ' (ressemblance écartée par vous, journalisé)' : '') + '. Complétez puis continuez la visite.</p>' +
@@ -528,7 +530,7 @@ Object.assign(A, {
       '<p class="xs muted mt8">Suppression définitive du compte : impossible à annuler (il faudra recréer un compte).</p><button class="btn red mt12" data-a="accdelgo" data-x="' + u.id + '">Supprimer définitivement</button>'); },
   /* visite : identification du PDV (reconnaissance automatique, sinon création sur place) */
   vident: async function () { var V = UI.visit; var I = keepIdent(); if (!I.name && !I.tel && !V.photo) return toast('Prenez la photo, ou saisissez le nom ou le téléphone du point de vente');
-    var g = V.gps && !V.gps.err ? V.gps : {}; var q = { name: I.name, tel: I.tel, lat: g.lat, lng: g.lng, phash: V.phash || '' };
+    var g = V.gps && !V.gps.err ? V.gps : {}; var q = { name: I.name, tel: I.tel, gerant: I.gerant, lat: g.lat, lng: g.lng, phash: V.phash || '' };
     try { if (MODE === 'server') V.match = (await api('pdv-match', q)).matches;
       else V.match = pdvMatch(q).map(function (c) { c.mine = c.com === S.session.com; if (!c.mine) c.id = null; return c; }); }
     catch (e) { if (!e.offline) return toast(e.message); V.match = pdvMatch(q).map(function (c) { c.mine = c.com === S.session.com; return c; }); toast('Hors connexion : recherche limitée à vos PDV'); }
@@ -538,7 +540,7 @@ Object.assign(A, {
   vidfake: function () { var V = UI.visit; keepIdent(); V.photo = fakePhoto((V.ident || {}).name || 'Point de vente'); V.photoHash = 'demo' + Math.random().toString(36).slice(2); V.phash = ''; if (!V.gps || V.gps.err) V.gps = { acc: ri(4, 22), demo: true }; V.match = null; },
   vnewgo: async function () { var V = UI.visit; var I = keepIdent(); if (!I.name) return toast('Nom du point de vente obligatoire'); if (!I.commune) return toast('Commune / quartier obligatoire'); if (!I.type) return toast('Choisissez le type de point de vente'); if (!V.photo) return toast('Photo de la façade obligatoire');
     var g = V.gps && !V.gps.err && V.gps.lat != null ? V.gps : {};
-    var r = await run('pdvCreate', { name: I.name, tel: I.tel, type: I.type, classe: I.classe, city: I.city, commune: I.commune, org: I.org, alc: !!I.alc, lat: g.lat, lng: g.lng, acc: g.acc, phash: V.phash || '', photoData: photoPayload(V.photo), confirmNew: !!V.forceNew }, { close: false });
+    var r = await run('pdvCreate', { name: I.name, tel: I.tel, gerant: I.gerant, type: I.type, classe: I.classe, city: I.city, commune: I.commune, org: I.org, alc: !!I.alc, lat: g.lat, lng: g.lng, acc: g.acc, phash: V.phash || '', photoData: photoPayload(V.photo), confirmNew: !!V.forceNew }, { close: false });
     if (r && r.id) { V.pdv = r.id; V.step = 1; V.match = null; window.scrollTo(0, 0); } },
   accdelgo: async function (x) { try { var r = await api('admin/users', { action: 'delete', id: +x }); UI.acc = r.users; if (r.state) applyServer(r); closeSheet(); toast('Compte supprimé (journalisé)'); } catch (e) { toast(e.message); } },
   /* gestionnaires et portefeuilles */

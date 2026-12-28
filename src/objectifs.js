@@ -36,7 +36,7 @@ function obPeriod(U) {
 /* code couleur : vert ≥ 100 %, orange de 95 à 99,99 %, rouge < 95 % (toujours avec un mot, jamais la couleur seule) */
 var OB_COL = { vert: ['#2E7D4F', 'ok', 'Objectif tenu'], orange: ['#E59A12', 'y', 'Proche'], rouge: ['#B83227', 'r', 'En retard'] };
 var obPct = function (x) { return x == null ? '—' : String(x).replace('.', ',') + ' %'; };
-function obChip(r) { var c = OB_COL[roColor(r.ro)]; return c ? '<span class="chip ' + c[1] + ' obc"><i style="background:' + c[0] + '"></i>' + c[2] + ' · ' + obPct(r.ro) + '</span>' : '<span class="chip n obc">' + (r.obj ? 'À venir' : 'Objectif non fixé') + '</span>'; }
+function obChip(r) { var c = OB_COL[roColor(r.ro)]; return c ? '<span class="chip ' + c[1] + ' obc"><i style="background:' + c[0] + '"></i>' + c[2] + ' · ' + obPct(r.ro) + '</span>' : '<span class="chip n obc">' + (r.obj ? 'À venir' : 'Non défini') + '</span>'; }
 var obDot = function (ro) { var c = OB_COL[roColor(ro)]; return c ? '<i class="obd" style="background:' + c[0] + '"></i>' : ''; };
 var obGap = function (r) { return (r.gap >= 0 ? '+' : '−') + obV(Math.abs(r.gap), r.unit); };
 /* ligne courte : un indicateur ou un acteur */
@@ -60,15 +60,16 @@ function obFull(r, R, ids, M, U) {
 }
 /* courbes : réalisé (trait plein) et objectif (pointillé) ; toucher la courbe donne les valeurs du point */
 var OBC = null;
-function obChart(ids, M, r, U) {
-  var st = U.per !== 'mois' && U.st === 'jour' ? 'semaine' : U.st || 'jour', L = goalSeries(ids, M, r.k, st), steps = [['jour', 'Par jour'], ['semaine', 'Par semaine'], ['cumul', 'Cumul']].filter(function (x) { return U.per === 'mois' || x[0] !== 'jour'; });
+/* o (tableaux de bord) : { w: période exacte, F: PDV retenus } ; U.a : action des boutons */
+function obChart(ids, M, r, U, o) {
+  var st = U.per !== 'mois' && U.st === 'jour' ? 'semaine' : U.st || 'jour', L = goalSeries(ids, M, r.k, st, null, o), steps = [['jour', 'Par jour'], ['semaine', 'Par semaine'], ['cumul', 'Cumul']].filter(function (x) { return U.per === 'mois' || x[0] !== 'jour'; });
   var W = Math.max(270, Math.min(720, document.documentElement.clientWidth - (document.documentElement.clientWidth > 899 ? 400 : 78))), H = 190, l = 46, b = 22, t = 10, max = Math.max.apply(null, L.map(function (x) { return Math.max(x.real || 0, x.obj); }).concat([0]));
   var p10 = Math.pow(10, Math.floor(Math.log10(max || 1))), top = [1, 2, 2.5, 5, 10].map(function (x) { return x * p10; }).find(function (x) { return x >= max; }) || 1, X = function (i) { return l + (L.length > 1 ? i * (W - l - 8) / (L.length - 1) : (W - l) / 2); }, Y = function (v) { return t + (H - t - b) * (1 - v / top); };
   var ax = function (v) { return v >= 1e6 ? String(Math.round(v / 1e4) / 100).replace('.', ',') + ' M' : v >= 1e4 ? Math.round(v / 1e3) + ' k' : n1(v); }, day = function (ts) { return new Date(ts).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' }); }, name = function (x) { return st === 'semaine' && x.b - x.a > DAY ? 'Du ' + day(x.a) + ' au ' + day(x.b - DAY) : day(x.a); };
-  var off = function (x) { return st === 'jour' && workDays().indexOf(new Date(x.a).getUTCDay()) < 0; }; // jour sans activité : pas d'objectif, la ligne passe au-dessus
+  var off = function (x) { return st === 'jour' && !isWorkDay(x.a); }; // jour sans activité (repos ou férié) : pas d'objectif, la ligne passe au-dessus
   var pt = function (k) { return L.map(function (x, i) { return x[k] == null || (k === 'obj' && off(x)) ? null : X(i).toFixed(1) + ',' + Y(x[k]).toFixed(1); }).filter(Boolean); }, real = pt('real'), n = Math.max(1, Math.ceil(L.length / 5)), e = real.length ? real[real.length - 1].split(',') : null;
   OBC = { x: L.map(function (_, i) { return X(i); }), W: W, y: L.map(function (x) { return x.real == null ? null : Y(x.real); }), txt: L.map(function (x) { return name(x) + ' : réalisé ' + (x.real == null ? 'à venir' : obV(x.real, r.unit)) + (!r.obj ? '' : off(x) ? ' · jour sans objectif' : ' · objectif ' + obV(x.obj, r.unit)); }) };
-  return '<div class="xs muted obh">ÉVOLUTION</div><div class="seg mt8">' + steps.map(function (x) { return '<button class="' + (st === x[0] ? 'on' : '') + '" data-a="obset" data-x="st:' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+  return '<div class="xs muted obh">ÉVOLUTION</div><div class="seg mt8">' + steps.map(function (x) { return '<button class="' + (st === x[0] ? 'on' : '') + '" data-a="' + (U.a || 'obset') + '" data-x="st:' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
     '<div class="row small mt12" style="gap:16px"><span class="oblg"><i></i>Réalisé</span>' + (r.obj ? '<span class="oblg d"><i></i>Objectif</span>' : '') + '</div><div class="xs" id="obc_t" aria-live="polite" style="min-height:20px;margin-top:4px">' + (real.length ? OBC.txt[real.length - 1] : 'Touchez la courbe pour voir les valeurs') + '</div>' +
     '<svg id="obc" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Évolution : ' + esc(r.label) + '" style="max-width:100%;height:auto;touch-action:pan-y">' +
     [0, 0.5, 1].map(function (f) { return '<line x1="' + l + '" x2="' + (W - 4) + '" y1="' + Y(f * top) + '" y2="' + Y(f * top) + '" stroke="#E4E7E3"/><text x="' + (l - 6) + '" y="' + (Y(f * top) + 4) + '" text-anchor="end" class="obx">' + ax(f * top) + '</text>'; }).join('') +
@@ -145,7 +146,11 @@ function obForm(U) {
   return h + '<button class="btn gold mt12" data-a="obsave">Enregistrer les objectifs</button>' + (last ? '<p class="xs muted mt8">Dernier enregistrement : ' + dt(last.at) + ' · ' + esc(last.by || '') + (last.ca !== goalCa(last.qty) ? ' · CA enregistré ' + fmt(last.ca) + ' (les prix du catalogue ont changé depuis)' : '') + '</p>' : '') + obDays();
 }
 /* jours d'activité servant au prorata (DCM) */
-function obDays() { if (ROLE() !== 'manager') return ''; var w = workDays(); return '<div class="card mt12"><b class="small">Jours d’activité</b><div class="xs muted">Ils servent à répartir tous les objectifs par jour et par semaine.</div><div class="row mt8" style="gap:6px;flex-wrap:wrap">' + [1, 2, 3, 4, 5, 6, 0].map(function (d) { var on = w.indexOf(d) >= 0; return '<button class="chip ' + (on ? 'g' : 'n') + '" aria-pressed="' + on + '" data-a="obday" data-x="' + d + '">' + ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'][d] + '</button>'; }).join('') + '</div></div>'; }
+function obDays() { if (ROLE() !== 'manager') return ''; var w = workDays(); return '<div class="card mt12"><b class="small">Jours d’activité</b><div class="xs muted">Ils servent à répartir tous les objectifs par jour et par semaine.</div><div class="row mt8" style="gap:6px;flex-wrap:wrap">' + [1, 2, 3, 4, 5, 6, 0].map(function (d) { var on = w.indexOf(d) >= 0; return '<button class="chip ' + (on ? 'g' : 'n') + '" aria-pressed="' + on + '" data-a="obday" data-x="' + d + '">' + ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'][d] + '</button>'; }).join('') + '</div></div>' + obHol(); }
+/* jours fériés ou chômés : retirés du calcul des objectifs par jour */
+function obHol() { var y = obU().ym.slice(0, 4), H = (S.params.holidays || []).filter(function (d) { return d.slice(0, 4) === y; }), miss = fixedHolidays(+y).filter(function (d) { return H.indexOf(d) < 0; }).length;
+  return '<div class="card"><b class="small">Jours fériés et chômés ' + y + '</b><div class="xs muted">Aucun objectif n’est attendu ces jours-là.</div><div class="row wrap mt8" style="gap:6px">' + (H.map(function (d) { return '<button class="chip y" data-a="obhol" data-x="' + d + '" aria-label="Retirer le ' + d + '">' + new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', weekday: 'short', timeZone: 'UTC' }) + ' ✕</button>'; }).join('') || '<span class="small muted">Aucun pour l’instant.</span>') + '</div>' +
+    (miss ? '<button class="btn line mt12" data-a="obholfix" data-x="' + y + '">Ajouter les jours fériés légaux de ' + y + '</button><p class="xs muted mt8">Fêtes musulmanes non comprises (dates variables) : ajoutez-les ci-dessous.</p>' : '') + '<div class="row mt12" style="gap:8px"><input type="date" class="inp" id="ob_hd" aria-label="Jour à ajouter" style="flex:1"><button class="btn sm" style="width:auto" data-a="obholadd">Ajouter</button></div></div>'; }
 var obSub = function (p, D) { return D.qty[p.sku] ? '= ' + fmt(D.qty[p.sku] * p.pv) : ''; };
 document.addEventListener('input', function (e) {
   var el = e.target, D = UI.obf; if (!el.dataset || !el.dataset.obi || !D) return; var v = parseInt(el.value.replace(/\D/g, ''), 10) || 0; el.value = v || '';
@@ -162,6 +167,9 @@ Object.assign(A, {
   obmonth: function (x) { UI.ob = Object.assign({}, obU(), { per: 'mois', ym: x }); window.scrollTo(0, 0); },
   obgo: function (x) { UI.ob = Object.assign({}, obU(), { m: 'fixer', act: x || '' }); obTab(); closeSheet(); window.scrollTo(0, 0); },
   obme: function () { UI.ob = Object.assign({}, obU(), { m: 'suivi', act: obMe(), per: 'mois', ym: ymOf() }); obTab(); window.scrollTo(0, 0); },
+  obhol: function (x) { return run('holidaysSave', { days: (S.params.holidays || []).filter(function (d) { return d !== x; }) }, { close: false }); },
+  obholfix: function (y) { return run('holidaysSave', { days: (S.params.holidays || []).concat(fixedHolidays(+y)) }, { close: false }); },
+  obholadd: function () { var d = val('ob_hd'); if (!d) return toast('Choisissez un jour'); return run('holidaysSave', { days: (S.params.holidays || []).concat([d]) }, { close: false }); },
   obday: function (x) { var w = workDays().slice(), i = w.indexOf(+x); if (i < 0) w.push(+x); else w.splice(i, 1); return run('workDaysSave', { days: w }, { close: false }); },
   obcopy: function (x) { UI.obf = obFill(UI.obf.key, goalOf(obU().act, x)); },
   obsave: async function () { var U = obU(), D = UI.obf; if (await run('goalSet', { id: U.act, months: obTarget(U), visites: D.visites, nouveaux: D.nouveaux, qty: obKnown(D.qty) }, { close: false })) { UI.obf = null; render(); } }

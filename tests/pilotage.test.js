@@ -1,0 +1,30 @@
+/* Tableaux de bord : rubriques par profil, « Non défini » sans objectif, exports identiques à l'écran, fichier Excel valide.
+   pilotage.js et xlsx.js sont chargés avec le vrai moteur et les données de démonstration, sans navigateur. */
+'use strict';
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const SRC = path.join(__dirname, '..', 'src'), rd = f => fs.readFileSync(path.join(SRC, f), 'utf8');
+function load(role, ref) {
+  const nop = () => { }, ctx = { UI: {}, A: {}, SV: { v: 1 }, ME: null, MODE: 'local', API: 'api/', roleLabel: () => role, document: { addEventListener: nop, documentElement: { clientWidth: 390 }, body: { clientWidth: 390 } }, window: { scrollTo: nop }, TextEncoder, console, bars: () => '', osmMap: () => '', pdvLatLng: () => null, ROLE: () => role, act7: () => ({ role, ref }) };
+  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(SRC, '../shared/engine.js'), 'utf8'), ctx); // comme dans le navigateur : tout le moteur est visible
+  vm.runInContext('bindState(seed())', ctx); if (role !== 'manager') { ctx.who = { role, ref }; vm.runInContext('bindState(viewFor(S, who))', ctx); }
+  if (!ctx.esc) ctx.esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  for (const f of ['xlsx.js', 'objectifs.js', 'pilotage.js']) vm.runInContext(rd(f), ctx, { filename: f }); return ctx;
+}
+const PROFILS = [['manager', 'mgr1', 'vue,com,ter,dis,sto,fin'], ['commercial', 'com1', 'vue,com,ter,dis,sto'], ['distributeur', 'd1', 'vue,com,ter,dis,sto,fin'], ['partenaire', 'p1', 'vue,com,ter,dis,sto,fin'], ['cdi', 'ci1', 'vue,com,ter,sto'], ['gsenior', 'gs1', 'sto,mvt,det'], ['gest', 'g1', 'sto,mvt,det']];
+for (const [role, ref, tabs] of PROFILS) test('tableau de bord ' + role + ' : rubriques, tableaux complets, aucune valeur invalide', () => {
+  const c = load(role, ref), L = c.piExpList().L; assert.equal(L.map(t => t.k).join(), tabs);
+  for (const t of L) for (const b of t.b) { if (b.rows) b.rows.forEach(r => assert.equal(r.length, b.head.length, b.t)); if (b.acts) assert.equal(b.acts.length, b.rows.length, b.t); assert.doesNotMatch(c.piHtml(b), /undefined|NaN|\[object|Infinity/, b.t); }
+});
+test('sans objectif : « Non défini », sans couleur', () => { const c = load('commercial', 'com1'), h = c.piHtml(c.piHero(c.piCtx())); assert.match(h, /Objectif : Non défini/); assert.doesNotMatch(h, /class="chip [rgy] obc"/); });
+test('gestionnaire senior : le détail montre tout le réseau, la synthèse son stock', () => { const c = load('gsenior', 'gs1'), X = c.piCtx(); assert.equal(X.sc.locs.length, 1); assert.ok(c.piBlocks('det', X)[0].rows.length > 3); });
+test('export : mêmes valeurs que l’écran, filtres compris ; pas de tableau en double', () => {
+  const c = load('manager', 'mgr1'); c.UI.pi = { r: 'manager', tab: 'com', per: 'mois', city: 'Bouaké' }; const X = c.piCtx(); c.UI.pix = {}; const L = c.piExpList(); L.L.forEach(t => t.b.forEach((_, i) => { c.UI.pix[t.k + ':' + i] = true; }));
+  const T = c.piExpTables(L); assert.equal(T.filter(t => /^Chiffre d’affaires/.test(t.t)).length, 1); assert.equal(T[0].rows[0][1].v, X.R.ca); assert.ok(c.piInfo(X).some(r => /Bouaké/.test(r[1])));
+});
+test('fichier Excel : archive lisible, nombres et pourcentages réels, texte protégé, noms de feuilles uniques', () => {
+  const c = load('manager', 'mgr1'), long = 'Ventes / par [produit] : une très longue rubrique', b = Buffer.from(c.xlsxBytes([{ name: long, rows: [['Nom', 'CA'], ['A & B <x>', 1250.5], ['Taux', { v: 0.953, p: 1 }]] }, { name: long, rows: [['=1+1']] }]));
+  assert.equal(b.readUInt32LE(0), 0x04034b50); const end = b.length - 22; assert.equal(b.readUInt32LE(end), 0x06054b50); const n = b.readUInt16LE(end + 10); let p = b.readUInt32LE(end + 16); const F = {};
+  for (let i = 0; i < n; i++) { assert.equal(b.readUInt32LE(p), 0x02014b50); const len = b.readUInt32LE(p + 24), nl = b.readUInt16LE(p + 28), off = b.readUInt32LE(p + 42), name = b.toString('utf8', p + 46, p + 46 + nl), d = b.subarray(off + 30 + nl, off + 30 + nl + len); if (require('node:zlib').crc32) assert.equal(require('node:zlib').crc32(d), b.readUInt32LE(p + 16), name); F[name] = d.toString('utf8'); p += 46 + nl; }
+  const s1 = F['xl/worksheets/sheet1.xml']; assert.match(s1, /A &amp; B &lt;x&gt;/); assert.match(s1, /<v>1250\.5<\/v>/); assert.match(s1, /s="3"><v>0\.953<\/v>/); assert.match(F['xl/worksheets/sheet2.xml'], /inlineStr/, 'jamais une formule');
+  const N = [...F['xl/workbook.xml'].matchAll(/sheet name="([^"]+)"/g)].map(m => m[1]); assert.equal(new Set(N).size, 2); assert.ok(N.every(x => x.length <= 31 && !/[\\/?*[\]:]/.test(x)));
+});
