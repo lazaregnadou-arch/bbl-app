@@ -40,7 +40,7 @@ function localActor() {
 }
 
 /* ---------- Exécution d'une opération (atomique dans les deux modes) ---------- */
-var OFFLINE_OK = { visitStart: 1, visitFinish: 1, pdvCreate: 1, recouvDeclare: 1 };
+var OFFLINE_OK = { visitStart: 1, visitFinish: 1, pdvCreate: 1, pdvGps: 1, recouvDeclare: 1 };
 async function run(cmd, payload, opts) {
   opts = opts || {};
   if (SV.busy) return null;
@@ -112,8 +112,9 @@ function applyServer(res) {
 async function pull(force) {
   if (MODE !== 'server' || !ME || SV.busy) return;
   if (!force && UI.sheet) return; // fenêtre de saisie ouverte : on synchronisera à sa fermeture
+  SV.lastPull = Date.now(); SV.pulling = true;
   try { var res = await api('state?since=' + (force ? 0 : SV.v) + (SV.idx && !force ? '&d=1&scope=' + encodeURIComponent(SV.scope || '') : '')); var before = unreadAll(); if (res) { applyServer(res); renderKeep(); var after = unreadAll(); if (after > before) systemNotify(after - before); } await flushOutbox(); }
-  catch (e) { /* hors ligne : on réessaiera */ }
+  catch (e) { /* hors ligne : on réessaiera */ } finally { SV.pulling = false; }
 }
 /* rafraîchit l'écran sans perdre ce que l'utilisateur est en train de saisir */
 function renderKeep() {
@@ -251,15 +252,6 @@ function fakePhoto(label) {
   x.fillText(label + ' · ' + new Date().toLocaleString('fr-FR'), 14, 402); x.fillStyle = '#fff'; x.font = 'bold 15px sans-serif'; x.fillText('PHOTO FICTIVE — DÉMONSTRATION ' + Math.random().toString(36).slice(2, 6), 14, 30);
   return c.toDataURL('image/jpeg', .7);
 }
-function getGPS() {
-  return new Promise(function (res) {
-    if (!('geolocation' in navigator)) return res({ err: 'Géolocalisation non disponible sur cet appareil' });
-    if (!window.isSecureContext) return res({ err: 'GPS bloqué : l’application doit être ouverte en HTTPS' });
-    navigator.geolocation.getCurrentPosition(function (p) { res({ lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), acc: Math.round(p.coords.accuracy), at: Date.now() }); },
-      function (e) { res({ err: e.code === 1 ? 'Autorisation GPS refusée' : e.code === 3 ? 'GPS : délai dépassé' : 'Position indisponible' }); }, { enableHighAccuracy: true, timeout: CONFIG.gpsTimeoutSeconds * 1000, maximumAge: 30000 });
-  });
-}
-
 /* ---------- Carte nationale (OpenStreetMap) ---------- */
 function ciMap(opts) {
   opts = opts || {}; var layer = opts.layer || 'statut'; var list = opts.pdvs || S.pdvs;
@@ -269,12 +261,13 @@ function ciMap(opts) {
     if (layer === 'nouveaux') return st === 'Nouveau actif' || st === 'Réactivé' ? '#E59A12' : '#c9c6be';
     return st === 'Inactif' ? '#9a9a9a' : st === 'Créé' ? '#ffffff' : st === 'Nouveau actif' || st === 'Réactivé' ? '#E59A12' : '#1D1D22'; };
   var points = list.map(function (p) { var pos = pdvLatLng(p); if (!pos) return null; var c = col(p);
-    return { id: p.id, ll: pos.ll, approx: pos.approx, color: c, stroke: c === '#ffffff' ? '#1D1D22' : '#fff', title: p.name + ' — ' + pdvStatus(p), action: 'pdv' }; }).filter(Boolean);
+    return { id: p.id, ll: pos.ll, approx: pos.approx, acc: pos.approx ? null : p.gpsAcc, color: layer === 'terrain' ? '#c9c6be' : c, stroke: c === '#ffffff' ? '#1D1D22' : '#fff', title: p.name + ' — ' + pdvStatus(p), action: 'pdv' }; }).filter(Boolean);
   var marks = S.orgs.filter(function (o) { return o.type !== 'BBL' && CITY_GPS[o.city]; }).map(function (o) { var g = CITY_GPS[o.city], d = o.type === 'Partenaire' ? 0.03 : -0.03;
     return { ll: [g[0] + 0.03, g[1] + d], label: o.type[0], color: o.type === 'Partenaire' ? '#E59A12' : '#1D1D22', title: o.type + ' · ' + shortName(o.id) }; });
   var halos = layer === 'ruptures' ? Object.keys(CITY_GPS).map(function (n) { var k = S.alerts.filter(function (a) { if (a.status === 'résolue') return false; var o = a.target.indexOf('org:') === 0 ? org(a.target.slice(4)) : null; var p = pdv(a.target); return (o && o.city === n) || (p && p.city === n); }).length;
     return k ? { ll: CITY_GPS[n], m: 4000 + k * 2500, color: '#B83227' } : null; }).filter(Boolean) : [];
-  return osmMap({ key: 'ci', points: points, marks: marks, halos: halos, filtre: opts.filtre || '', label: 'Carte des points de vente' });
+  if (opts.visits) { points = points.concat(opts.visits.slice().reverse().map(visPoint)); marks = []; } // vue « Terrain » : les équipes, sans repères de structures
+  return osmMap({ key: 'ci', points: points, marks: marks, halos: halos, focus: opts.visits ? opts.visits.map(function (v) { return [v.gps.lat, v.gps.lng]; }) : null, filtre: layer === 'terrain' ? 'terrain|' + (opts.filtre || '') : opts.filtre || '', label: 'Carte des points de vente' });
 }
 function bars(data, h, opt) {
   h = h || 120; opt = opt || {}; var w = 340, pad = 4, max = Math.max.apply(null, [1].concat(data.map(function (d) { return d.v; }))); var bw = (w - pad) / data.length;
@@ -566,11 +559,12 @@ function actorSheet(id) {
 }
 function mMap() {
   var L = UI.mapLayer, c = UI.mapCity; var list = c ? S.pdvs.filter(function (p) { return p.city === c; }) : S.pdvs; var st = {}; list.forEach(function (p) { var s = pdvStatus(p); st[s] = (st[s] || 0) + 1; });
-  var q = (UI.q || '').toLowerCase(); var gpsN = list.filter(function (p) { return p.lat != null; }).length;
-  return '<div class="seg mb8">' + [['statut', 'Statut PDV'], ['nouveaux', 'Conquête'], ['ruptures', 'Ruptures']].map(function (x) { return '<button class="' + (L === x[0] ? 'on' : '') + '" data-a="layer" data-x="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-    ciMap({ layer: L, pdvs: list, filtre: c || '' }) + '<div class="row wrap mt8 xs muted" style="gap:10px"><span>● actif</span><span style="color:#E59A12">● nouveau / réactivé</span><span style="color:#9a9a9a">● inactif</span><span>○ créé</span><span>■ D / <span style="color:#E59A12">■</span> P</span><span>· touchez un point pour la fiche</span></div>' +
+  var q = (UI.q || '').toLowerCase(); var gpsN = list.filter(function (p) { return p.lat != null && !p.demoPos; }).length, vagN = list.filter(function (p) { return p.lat != null && !p.demoPos && p.gpsAcc > 50; }).length;
+  var TV = L === 'terrain' ? todayVisits(function (v) { return !c || (pdv(v.pdv) || {}).city === c; }) : null;
+  return '<div class="seg mb8">' + [['statut', 'Statut PDV'], ['nouveaux', 'Conquête'], ['ruptures', 'Ruptures'], ['terrain', 'Terrain']].map(function (x) { return '<button class="' + (L === x[0] ? 'on' : '') + '" data-a="layer" data-x="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+    ciMap({ layer: L, pdvs: list, filtre: c || '', visits: TV }) + (TV ? '<div class="row wrap mt8 xs muted" style="gap:10px"><span style="color:#1E8E4E">● en visite maintenant</span><span style="color:#2F6FB5">● visite finie aujourd’hui</span><span style="color:#9a9a9a">● PDV</span><span>· carte à jour toutes les ' + CONFIG.mapSyncSeconds + ' secondes</span></div>' + teamList(TV) : '<div class="row wrap mt8 xs muted" style="gap:10px"><span>● actif</span><span style="color:#E59A12">● nouveau / réactivé</span><span style="color:#9a9a9a">● inactif</span><span>○ créé</span><span>■ D / <span style="color:#E59A12">■</span> P</span><span>· touchez un point pour la fiche</span></div>') +
     '<div class="row wrap mt12" style="gap:6px"><button class="chip ' + (!c ? 'g' : 'n') + '" data-a="mapcity" data-x="">National</button>' + Object.keys(CITIES).map(function (n) { return '<button class="chip ' + (c === n ? 'g' : 'n') + '" data-a="mapcity" data-x="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
-    '<div class="card mt12"><b>' + (c || 'Côte d’Ivoire') + '</b> <span class="xs muted">· ' + list.length + ' PDV · ' + gpsN + ' géolocalisé(s)</span><div class="grid3 mt8">' + ['Actif', 'Nouveau actif', 'Réactivé', 'Inactif', 'Créé'].map(function (s) { return '<div class="kpi" style="box-shadow:none;background:var(--soft-g)"><div class="l">' + s + '</div><div class="v" style="font-size:17px">' + (st[s] || 0) + '</div></div>'; }).join('') + '</div></div>' +
+    '<div class="card mt12"><b>' + (c || 'Côte d’Ivoire') + '</b> <span class="xs muted">· ' + list.length + ' PDV · ' + gpsN + ' géolocalisé(s)' + (vagN ? ', dont ' + vagN + ' à préciser (plus de 50 m)' : '') + '</span><div class="grid3 mt8">' + ['Actif', 'Nouveau actif', 'Réactivé', 'Inactif', 'Créé'].map(function (s) { return '<div class="kpi" style="box-shadow:none;background:var(--soft-g)"><div class="l">' + s + '</div><div class="v" style="font-size:17px">' + (st[s] || 0) + '</div></div>'; }).join('') + '</div></div>' +
     '<label class="f" for="q">Rechercher un PDV</label><input class="inp" id="q" placeholder="Nom, code, commune ou téléphone" data-ch="search" value="' + esc(UI.q || '') + '">' +
     (q ? '<div class="card list mt8">' + (S.pdvs.filter(function (p) { return (p.name + p.code + p.phone + p.commune).toLowerCase().indexOf(q) >= 0; }).slice(0, 12).map(function (p) { return '<div class="it" data-a="pdv" data-x="' + p.id + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + p.code + ' · ' + esc(p.commune) + ' · ' + esc(shortName(p.org)) + '</div></div><span class="chip ' + (isActive(p) ? '' : 'n') + '">' + pdvStatus(p) + '</span></div>'; }).join('') || '<div class="small muted">Aucun résultat</div>') + '</div>' : '') +
     '<button class="btn line mt12" data-a="csvpdv">Exporter les PDV (CSV)</button>';
@@ -586,7 +580,7 @@ function pdvSheet(id) {
   return '<h3>' + esc(p.name) + '</h3><div class="row wrap" style="gap:6px"><span class="chip">' + pdvStatus(p) + '</span><span class="chip n">Classe ' + p.classe + '</span><span class="chip n">' + esc(p.type) + '</span>' + (p.alc ? '<span class="chip n">licence alcool</span>' : '') + (p.connected ? '<span class="chip g">compte PDV actif</span>' : '') + '</div>' + typeBtn(p) +
     '<table class="tbl mt12"><tr><td class="muted">Code</td><td>' + p.code + '</td></tr><tr><td class="muted">Zone</td><td>' + esc(p.commune) + ', ' + esc(p.city) + '</td></tr><tr><td class="muted">Structure</td><td>' + esc(shortName(p.org)) + ' · ' + esc(uname(p.com)) + '</td></tr>' +
     '<tr><td class="muted">Gérant</td><td>' + esc(p.gerant || 'non renseigné') + '</td></tr><tr><td class="muted">Téléphone</td><td>' + esc(p.phone) + (pdvCanEdit(p) ? ' <button class="chip n" data-a="pdvcontact" data-x="' + p.id + '">Modifier</button>' : '') + '</td></tr>' + (p.dupOf ? '<tr><td class="muted">Doublon</td><td>confirmé, de ' + esc((pdv(p.dupOf) || {}).name || p.dupOf) + ' : ne compte plus dans les recrutements</td></tr>' : '') +
-    '<tr><td class="muted">GPS</td><td>' + (p.lat != null ? p.lat.toFixed(5) + ', ' + p.lng.toFixed(5) + (p.gpsAcc ? ' (±' + p.gpsAcc + ' m)' : '') + ' · <a href="https://www.google.com/maps?q=' + p.lat + ',' + p.lng + '" target="_blank" rel="noopener">Itinéraire</a>' : p.demoPos ? 'position fictive (démo)' : 'non enregistré — sera fixé à la prochaine visite géolocalisée') + '</td></tr><tr><td class="muted">Fréquence d’achat</td><td>' + sales.filter(function (s) { return now() - s.ts < 30 * DAY; }).length + ' achat(s) sur 30 j</td></tr></table>' +
+    '<tr><td class="muted">GPS</td><td>' + (p.lat != null ? p.lat.toFixed(6) + ', ' + p.lng.toFixed(6) + (p.gpsAcc ? ' (±' + p.gpsAcc + ' m, ' + gpsLevel(p.gpsAcc) + ')' : '') + (p.gpsTs ? ' · relevée le ' + dfull(p.gpsTs) : '') + ' · <a href="https://www.google.com/maps?q=' + p.lat + ',' + p.lng + '" target="_blank" rel="noopener">Itinéraire</a>' : p.demoPos ? 'position fictive (démo)' : 'non enregistré — sera fixé à la prochaine visite géolocalisée') + (ROLE() === 'commercial' && p.com === S.session.com ? '<br><button class="chip n mt8" data-a="pdvgps" data-x="' + p.id + '">' + (p.lat != null ? 'Corriger la position' : 'Relever la position') + '</button>' : '') + '</td></tr><tr><td class="muted">Fréquence d’achat</td><td>' + sales.filter(function (s) { return now() - s.ts < 30 * DAY; }).length + ' achat(s) sur 30 j</td></tr></table>' +
     debtBanner(id) + demandBanner(id) + '<div class="sec-t">Historique d’achat</div><div class="list">' + (sales.slice(0, 5).map(function (s) { return '<div class="it" style="padding:7px 0"><div class="small" style="flex:1">' + dt(s.ts) + ' · ' + s.lines.map(function (l) { return P(l.sku).short + ' ' + packs(l.units, l.sku); }).join(', ') + (s.deliv ? '<div class="xs muted">livraison ' + esc(s.deliv) + '</div>' : '') + '</div><b class="small">' + fmt(s.amount) + '</b></div>'; }).join('') || '<div class="small muted">Aucun achat</div>') + '</div>' +
     '<div class="sec-t">Visites</div><div class="list">' + (vis.slice(0, 4).map(function (v) { return '<div class="it" style="padding:7px 0"><div class="small" style="flex:1">' + dt(v.ts) + ' · ' + esc(uname(v.by)) + '<div class="xs muted">' + esc(v.result) + (v.flags && v.flags.length ? ' · à vérifier : ' + esc(v.flags.join(', ')) : '') + (v.gps && v.gps.dist != null ? ' · ' + v.gps.dist + ' m du PDV' : '') + '</div></div>' + (v.photoId && MODE === 'server' ? '<a class="chip n" href="' + API + 'photo/' + esc(v.photoId) + '" target="_blank" rel="noopener">photo</a>' : '') + '</div>'; }).join('') || '<div class="small muted">Aucune visite</div>') + '</div>';
 }
@@ -744,7 +738,7 @@ function newPdvSheet() {
     '<label class="f" for="np_ger">Nom du gérant</label><input id="np_ger" class="inp" maxlength="80" value="' + esc(f.gerant || '') + '"><label class="f" for="np_tel">Téléphone du gérant</label><input id="np_tel" class="inp" inputmode="tel" placeholder="07 00 00 00 00" value="' + esc(f.tel || '') + '">' +
     (so ? '' : '<label class="f" for="np_org">Rattachement</label><select id="np_org" class="inp">' + S.orgs.filter(function (o) { return o.com === S.session.com; }).map(function (o) { return '<option value="' + o.id + '"' + (f.org === o.id ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') + '</select>') +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="np_alc" ' + (f.alc ? 'checked' : '') + '> Licence de vente d’alcool vérifiée</label>' +
-    '<div class="card flat mt12"><div class="row between"><span class="small">Position GPS</span><b class="small">' + (f.gps ? (f.gps.err ? '<span style="color:#B83227">' + esc(f.gps.err) + '</span>' : f.gps.lat.toFixed(5) + ', ' + f.gps.lng.toFixed(5) + ' (±' + f.gps.acc + ' m)') : 'non capturée') + '</b></div><button class="btn line sm mt8" style="width:100%" data-a="npgps">📍 Capturer ma position (devant le PDV)</button></div>' +
+    '<div class="card flat mt12"><div class="row between"><span class="small">Position GPS</span><b class="small" data-gpst>' + (f.gps === undefined ? 'non capturée' : gpsTxt(f.gps)) + '</b></div><button class="btn line sm mt8" style="width:100%" data-a="npgps">📍 Capturer ma position (devant le PDV)</button></div>' +
     '<button class="btn gold mt16" data-a="npgo">Enregistrer le PDV</button>';
 }
 function keepNp() { var f = UI.np = UI.np || {}; [['name', 'np_name'], ['type', 'np_type'], ['classe', 'np_cls'], ['city', 'np_city'], ['commune', 'np_com'], ['tel', 'np_tel'], ['gerant', 'np_ger'], ['org', 'np_org']].forEach(function (x) { var e = document.getElementById(x[1]); if (e) f[x[0]] = e.value; }); var a = document.getElementById('np_alc'); if (a) f.alc = a.checked; return f; }
@@ -762,16 +756,14 @@ function cVisit(ctx) {
   if (V.step === 4) return bar + visitVisStep(V) + '<button class="btn mt12" data-a="vnext">Continuer</button>';
   if (V.step === 0 && ROLE() === 'commercial' && V.nature !== 'ancien') return bar + visitNature(V) + (V.nature === 'nouveau' ? visitIdent(V) : '');
   if (V.step === 0) return bar + (ROLE() === 'commercial' ? visitNature(V) + '<div class="sec-t">Choisissez le point de vente</div>' : '') + '<input class="inp mb8" id="vq" placeholder="Rechercher…" data-ch="vq" value="' + esc(UI.vq || '') + '"><div class="card list">' + ctx.pdvs.filter(function (x) { return !UI.vq || (x.name + x.commune).toLowerCase().indexOf(UI.vq.toLowerCase()) >= 0; }).sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (x) { return '<div class="it" data-a="vpdv" data-x="' + x.id + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(x.name) + '</div><div class="xs muted">' + esc(x.commune) + '</div></div>›</div>'; }).join('') + '</div>';
-  if (V.step === 2) { var g = V.gps; var dist = g && !g.err && p.lat != null ? Math.round(haversine(p.lat, p.lng, g.lat, g.lng)) : (g && g.dist != null ? g.dist : null);
+  if (V.step === 2) { var g = V.gps;
     return bar + '<div class="card"><b>' + esc(p.name) + '</b><div class="xs muted">' + p.code + (p.lat == null ? ' · position de référence non enregistrée (sera fixée par cette visite si le GPS est précis)' : '') + '</div></div>' +
     '<label class="photo-drop" style="' + (V.photo ? 'padding:8px' : '') + '">' + (V.photo ? '<img src="' + V.photo + '" alt="Photo du PDV" style="width:100%;height:auto;border-radius:12px;border:0">' : '<div>' + ic('cam', 42) + '</div><b>Prendre la photo du point de vente</b><div class="xs muted">Caméra arrière · photo horodatée automatiquement</div>') +
       '<input type="file" accept="image/*" capture="environment" class="hide" data-ch="vphoto"></label>' +
-    '<div class="card mt12"><div class="row between"><span class="small">Position GPS</span><b class="small">' + (!g ? '<span class="pulse">capture en cours…</span>' : g.err ? '<span style="color:#B83227">' + esc(g.err) + '</span>' : '±' + g.acc + ' m' + (dist != null ? ' · ' + dist + ' m du PDV' : '') + (g.demo ? ' (simulé)' : '')) + '</b></div>' +
-      (dist != null && dist > (S.params.gpsMaxDist || 100) ? '<div class="note mt8" style="background:#FBE9E7;border-color:#B83227">Position éloignée du PDV : la visite sera marquée « à vérifier » (pas une sanction automatique).</div>' : '') +
-      (g && g.err ? '<div class="note mt8">Sans GPS, la visite sera marquée « à vérifier ».</div>' : '') +
+    '<div class="card mt12"><div id="gps_box">' + gpsVisitBox(V, p) + '</div>' +
       '<button class="btn line sm mt8" style="width:100%" data-a="vgps">Recapturer la position</button>' + (DEMO() ? '<button class="xs muted mt8" data-a="vfar">Simuler une position éloignée (démo)</button>' : '') + '</div>' +
     (DEMO() ? '<button class="xs muted mt8" style="width:100%" data-a="vfakephoto">Utiliser une photo fictive (démonstration uniquement)</button>' : '') +
-    '<button class="btn mt12" data-a="vnext" ' + (V.photo && g ? '' : 'disabled') + '>Continuer</button>'; }
+    '<button class="btn mt12" id="gps_next" data-a="vnext" ' + (V.photo && g ? '' : 'disabled') + '>Continuer</button>'; }
   if (V.step === 3) return bar + '<p class="small muted mb8">Touchez chaque produit : présent → absent → non contrôlé.</p>' +
     '<div class="grid2">' + PRODUCTS.map(function (x) { var s = V.avail[x.sku]; return '<button class="opt ' + (s === 'present' ? 'on' : '') + '" style="' + (s === 'absent' ? 'border-color:#B83227;background:#FBE9E7' : '') + '" data-a="vavail" data-x="' + x.sku + '"><span class="ic" style="width:30px;height:30px;font-size:13px">' + (s === 'present' ? '✓' : s === 'absent' ? '✗' : '?') + '</span><span class="small"><b>' + x.short + '</b>' + (x.alc ? '<br><span class="xs muted">18 % alc.</span>' : '') + '</span></button>'; }).join('') + '</div>' +
     '<p class="xs muted mt8">Un produit « absent » crée automatiquement une alerte de rupture confirmée.</p><button class="btn mt12" data-a="vnext">Continuer</button>';
@@ -988,7 +980,7 @@ function renderLoadError(er) {
 }
 async function afterLogin() {
   $('#topbar').classList.remove('hide'); await loadOutbox();
-  if (!SV.timer) SV.timer = setInterval(pull, CONFIG.syncSeconds * 1000); // synchronisation automatique, quel que soit le mode de connexion
+  if (!SV.timer) SV.timer = setInterval(syncTick, Math.min(CONFIG.syncSeconds, CONFIG.mapSyncSeconds) * 1000); // synchronisation automatique, quel que soit le mode de connexion
   if (ME.mustChange) { await loadState(); render(); return sheet(pwSheet(true)); }
   await loadState(); render(); flushOutbox();
   try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { }
@@ -1138,7 +1130,7 @@ var A = {
       depPhoto: vv.deployed === 'oui' && !!V.depPhoto, depPhotoHash: V.depHash, depPhotoData: vv.deployed === 'oui' ? photoPayload(V.depPhoto) : undefined });
     if (r) UI.visit = null; },
   newpdv: function () { UI.np = null; sheet(newPdvSheet); },
-  npgps: async function () { var f = keepNp(); toast('Capture de la position…'); f.gps = await getGPS(); if (f.gps.err) toast(f.gps.err); sheet(newPdvSheet); },
+  npgps: async function () { var f = keepNp(); f.gps = null; sheet(newPdvSheet); var g = await getGPS(function (b) { f.gps = Object.assign({ live: true }, b); gpsShow(f); }); if (UI.np !== f) return; f.gps = g; gpsShow(f); if (g.err) toast(g.err); },
   npgo: function (force) { var f = force === true ? UI.np : keepNp(); if (!f.name) return toast('Nom obligatoire'); if (!f.commune) return toast('Commune / quartier obligatoire'); if (!f.type) return toast('Choisissez le type de point de vente');
     if (force !== true) { var STOP = ['boutique', 'maquis', 'kiosque', 'supérette', 'station', 'grossiste', 'chez', 'bar', 'cave', 'gare', 'routière', 'buvette', 'restaurant', 'hôtel', 'boulangerie', 'supermarché'];
       var words = f.name.toLowerCase().split(/\s+/).filter(function (w) { return w.length > 3 && STOP.indexOf(w) < 0; }); var g = f.gps && !f.gps.err ? f.gps : null;
@@ -1181,7 +1173,6 @@ var A = {
   snaprestore: function (x) { sheet('<h3>Restaurer la version ' + esc(x) + ' ?</h3><p class="small muted">Les données reviennent à cet état pour tous les utilisateurs. L’état actuel est conservé comme point de restauration.</p><div class="grid2 mt16"><button class="btn line" data-a="closesheet">Annuler</button><button class="btn red" data-a="snapgo" data-x="' + esc(x) + '">Restaurer</button></div>'); },
   snapgo: async function (x) { try { var r = await api('admin/restore', { version: +x }); applyServer(r); UI.bak = null; closeSheet(); toast('Données restaurées (nouvelle version ' + r.v + ')'); } catch (e) { toast(e.message); } }
 };
-function captureVisitGPS() { var V = UI.visit; getGPS().then(function (g) { if (UI.visit === V) { V.gps = g; render(); } }); }
 
 document.addEventListener('click', async function (e) {
   var el = e.target.closest('[data-a]'); if (!el || el.disabled) return;
