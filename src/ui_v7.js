@@ -34,7 +34,7 @@ function visTabsFor(r) {
 }
 function visModule() {
   var a = act7(); var tabs = visTabsFor(a.role); if (!tabs.some(function (t) { return t[0] === UI.vt; })) UI.vt = 'dash';
-  var head = '<div class="note g mb8"><b>Visibilité commerciale</b> — supports publicitaires gérés séparément des boissons : aucun transfert de support n’est une vente ni ne génère de commission.' + (a.role === 'daf' || a.role === 'dg' ? ' Consultation uniquement.' : '') + '</div>';
+  var head = '<div class="note g mb8"><b>Visibilité commerciale</b> — supports publicitaires gérés séparément des boissons : aucun transfert de support n’est compté comme une vente.' + (a.role === 'daf' || a.role === 'dg' ? ' Consultation uniquement.' : '') + '</div>';
   var seg = '<div class="tabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="' + (UI.vt === t[0] ? 'on' : '') + '" data-a="vt" data-x="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
   var f = { dash: visDash, stock: visStock, cat: visCatalog, dot: visDots, needs: visNeeds, map: visMap, orders: visOrders, photos: visPhotos }[UI.vt] || visDash;
   return head + seg + f(a);
@@ -122,7 +122,7 @@ function visNeeds(a) {
 function visMap(a) {
   var f = UI.vmf = UI.vmf || {}; var V = vis(); var list = visPdvsInScope(a);
   var depBy = {}; V.deployments.forEach(function (d) { if (d.status === 'validé') (depBy[d.pdv] = depBy[d.pdv] || []).push(d); });
-  list = list.filter(function (p) { var o = org(p.org) || {}; return (!f.city || p.city === f.city) && (!f.zone || p.commune === f.zone) && (!f.com || p.com === f.com) && (!f.part || p.org === f.part || o.partner === f.part) && (!f.dist || p.org === f.dist) &&
+  list = list.filter(function (p) { var o = org(p.org) || {}; return (!f.city || p.city === f.city) && (!f.zone || p.commune === f.zone) && (!f.com || p.com === f.com) && (!f.part || p.org === f.part) && (!f.dist || p.org === f.dist) &&
     (!f.cdi || V.obs.some(function (ob) { return ob.pdv === p.id && ob.by === f.cdi; })) && (!f.gamme || (depBy[p.id] || []).some(function (d) { return d.gamme === f.gamme; })) && (!f.type || (depBy[p.id] || []).some(function (d) { return d.type === f.type; })); });
   var st = { bon: 0, moyen: 0, 'dégradé': 0, non: 0, ne: 0 };
   var pts = list.map(function (p) { var s = pdvVisState(p.id).code; st[s]++; var pos = pdvLatLng(p); return pos ? { id: p.id, ll: pos.ll, approx: pos.approx, color: VIS_COLOR[s], title: p.name + ' — ' + visLbl(s), action: 'vispdv' } : null; }).filter(Boolean);
@@ -286,14 +286,14 @@ function vGest() {
     '<div class="note mb8">' + (c.senior ? 'Vous tenez le stock du Dépôt BBL : vous enregistrez les entrées (validées par le DG ou le DCM) et vous approvisionnez les gestionnaires. Le reste (finances, contrats, structures) est en consultation.'
       : 'Vous gérez votre stock : vous le recevez du Dépôt BBL et vous approvisionnez les commerciaux, distributeurs et partenaires de votre portefeuille. Le reste (finances, contrats, validations du DCM) est en consultation.') + '</div>' + body + '</main>';
 }
-function gSum(c) { if (!c.senior) return portfolioSummary(c.pf.id); var s = portfolioSummary(null); var ids = gestOrgs(c).map(function (o) { return o.id; }); s.orgs = s.orgs.filter(function (r) { return ids.indexOf(r.id) >= 0; });
+function gSum(c) { if (!c.senior) return portfolioSummary(c.pf.id, true); var s = portfolioSummary(null); var ids = gestOrgs(c).map(function (o) { return o.id; }); s.orgs = s.orgs.filter(function (r) { return ids.indexOf(r.id) >= 0; });
   ['pdvs', 'ca30', 'packs30', 'enc30', 'due', 'overdue', 'commDue', 'commPaid', 'stockPacks'].forEach(function (k) { s.totals[k] = s.orgs.reduce(function (a, r) { return a + r[k]; }, 0); }); return s; }
 function gDash() { return pilotage(); }
 function gResume(c) { // résumé financier du périmètre, en tête de « Finances »
   var s = gSum(c), t = s.totals; var tile = function (l, v, dk) { return '<div class="kpi' + (dk ? ' dk' : '') + '"><div class="l">' + l + '</div><div class="v">' + v + '</div></div>'; };
   var perPf = c.senior ? '<div class="card" style="overflow-x:auto"><b class="small">Vue consolidée des portefeuilles</b>' + htmlTbl(['Portefeuille', 'Gestionnaire(s)', 'Structures', 'CA 30 j', 'Encaissé 30 j', 'Reste à reverser', 'Échu', 'Commissions dues'],
     (S.portfolios || []).map(function (p) { var x = portfolioSummary(p.id); return [p.name, x.gest.join(', ') || '— aucun', x.orgs.length, fmt(x.totals.ca30), fmt(x.totals.enc30), fmt(x.totals.due), fmt(x.totals.overdue), fmt(x.totals.commDue)]; })) + '</div>' : '';
-  return '<div class="grid2">' + tile('CA 30 jours', fmtM(t.ca30) + ' F', true) + tile('Encaissements 30 j', fmtM(t.enc30) + ' F') + '</div><div class="grid3 mt8">' + tile('Reste à reverser', fmtM(t.due)) + tile('Dont échu', fmtM(t.overdue)) + tile('Commissions dues', fmtM(t.commDue)) +
+  return '<div class="grid2">' + tile('CA 30 jours', fmtM(t.ca30) + ' F', true) + tile('Encaissements 30 j', fmtM(t.enc30) + ' F') + '</div><div class="grid3 mt8">' + tile('Reste à reverser', fmtM(t.due)) + tile('Dont échu', fmtM(t.overdue)) + (c.senior ? tile('Commissions dues', fmtM(t.commDue)) : '') +
     tile('Structures', s.orgs.length) + tile('PDV', t.pdvs) + tile('Stock (packs)', fmtN(t.stockPacks)) + '</div>' + perPf + exportLinks(c);
 }
 function gActors(c) { var s = gSum(c);
@@ -344,8 +344,8 @@ function gFin(c) { var ids = gestOrgs(c).map(function (o) { return o.id; }); var
   var vers = S.versements.filter(function (v) { return inn(v.org); }).sort(function (a, b) { return b.ts - a.ts; }).slice(0, 40); var comm = S.comm.filter(function (x) { return inn(x.ben) && x.state !== 'réglée'; }); var pays = S.payments.filter(function (p) { return inn(p.ben); }).slice().reverse().slice(0, 20);
   return gestFilters(c) + gResume(c) + '<div class="mt12"></div>' + debtAdmin(function (l) { return l.indexOf('org:') === 0 && inn(l.slice(4)); }) + '<div class="card" style="overflow-x:auto"><b class="small">Créances par structure</b>' + htmlTbl(['Structure', 'Reste à reverser', 'Dont échu', 'Versements à confirmer'], ids.map(function (o) { return [shortName(o), fmt(dueOf(o)), fmt(overdueOf(o)), fmt(pendingVersOf(o))]; })) + '</div>' +
     '<div class="sec-t">Versements et avoirs</div><div class="card list">' + (vers.map(function (v) { return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + esc(shortName(v.org)) + ' · ' + esc(v.mode || '') + '<div class="xs muted">' + dt(v.ts) + ' · ' + esc(v.id) + '</div></div><b class="small">' + fmt(v.amount) + '</b><span class="chip n" style="margin-left:6px">' + esc(v.status) + '</span></div>'; }).join('') || '<div class="small muted">Aucun</div>') + '</div>' +
-    '<div class="sec-t">Commissions non réglées</div><div class="card list">' + (['provisoire', 'acquise', 'validée'].map(function (st) { var L = comm.filter(function (x) { return x.state === st; }); return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + st + '</div><b class="small">' + fmt(L.reduce(function (a, x) { return a + x.amount; }, 0)) + '</b></div>'; }).join('')) + '</div>' +
-    '<div class="sec-t">Règlements de commissions</div><div class="card list">' + (pays.map(function (p) { return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + esc(shortName(p.ben)) + ' · ' + esc(p.ref) + '<div class="xs muted">' + dt(p.ts) + ' · ' + esc(p.mode) + '</div></div><b class="small">' + fmt(p.amount) + '</b></div>'; }).join('') || '<div class="small muted">Aucun</div>') + '</div>' + exportLinks(c);
+    (!c.senior ? '' : '<div class="sec-t">Commissions non réglées</div><div class="card list">' + (['provisoire', 'acquise', 'validée'].map(function (st) { var L = comm.filter(function (x) { return x.state === st; }); return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + st + '</div><b class="small">' + fmt(L.reduce(function (a, x) { return a + x.amount; }, 0)) + '</b></div>'; }).join('')) + '</div>' +
+    '<div class="sec-t">Règlements de commissions</div><div class="card list">' + (pays.map(function (p) { return '<div class="it" style="padding:6px 0"><div class="small" style="flex:1">' + esc(shortName(p.ben)) + ' · ' + esc(p.ref) + '<div class="xs muted">' + dt(p.ts) + ' · ' + esc(p.mode) + '</div></div><b class="small">' + fmt(p.amount) + '</b></div>'; }).join('') || '<div class="small muted">Aucun</div>') + '</div>') + exportLinks(c);
 }
 /* ---------- DCM : administration des portefeuilles et des gestionnaires ---------- */
 function parPortfolios() {
@@ -429,8 +429,7 @@ function accNewForm() {
     var exo = ACTORS().filter(function (o) { return o.type === T && !accHasAccount(role, o.id); }).map(function (o) { return [o.id, 'Structure existante sans compte : ' + shortName(o.id)]; });
     var cur = f.ref !== 'new' ? org(f.ref) : null;
     h = (exo.length ? selField('ac_ref', 'Structure', [['new', 'Nouvelle structure (créée avec le compte)']].concat(exo), f.ref, null, 'accref') : '');
-    if (f.ref === 'new' || !exo.length) h += field('ac_fn', 'Raison sociale', f.ac_fn) + '<div class="grid2">' + cityField('ac_city', 'Ville', f.ac_city || '') + field('ac_zone', 'Zone de travail (saisie libre)', f.ac_zone) + field('ac_tel', 'Téléphone', f.ac_tel, ' inputmode="tel"') +
-      (role === 'distributeur' ? selField('ac_pt', 'Sous un partenaire (facultatif)', ACTORS().filter(function (o) { return o.type === 'Partenaire'; }).map(function (o) { return [o.id, shortName(o.id)]; }), f.ac_pt, '— direct BBL —') : '') + '</div>';
+    if (f.ref === 'new' || !exo.length) h += field('ac_fn', 'Raison sociale', f.ac_fn) + '<div class="grid2">' + cityField('ac_city', 'Ville', f.ac_city || '') + field('ac_zone', 'Zone de travail (saisie libre)', f.ac_zone) + field('ac_tel', 'Téléphone', f.ac_tel, ' inputmode="tel"') + '</div>';
     h += '<div class="card flat mt8"><b class="small">Rattachements obligatoires</b><div class="grid2">' + selField('ac_com', 'Commercial BBL (supervise son activité)', comList(), f.ac_com || (cur && cur.com) || '', '— choisir —') +
       selField('ac_gest', 'Gestionnaire (lui fournit le stock)', gestList(), f.ac_gest || (cur ? (gestsOfPf(cur.pf)[0] || {}).id : '') || '', '— choisir —') + '</div>' +
       (!COMS().length || !gestList().some(function (g) { return !g[2]; }) ? '<p class="xs mt8" style="color:#B83227">Créez d’abord au moins un compte Commercial BBL et un compte Gestionnaire avec un portefeuille.</p>' : '') + '</div>';
@@ -544,8 +543,8 @@ Object.assign(A, {
     if (r && r.id) { V.pdv = r.id; V.step = 1; V.match = null; window.scrollTo(0, 0); } },
   accdelgo: async function (x) { try { var r = await api('admin/users', { action: 'delete', id: +x }); UI.acc = r.users; if (r.state) applyServer(r); closeSheet(); toast('Compte supprimé (journalisé)'); } catch (e) { toast(e.message); } },
   /* gestionnaires et portefeuilles */
-  gcsv: function () { var c = gestCtx(); var s = c.senior ? portfolioSummary(null) : c.pf ? portfolioSummary(c.pf.id) : null; if (!s) return;
-    csv('BBL_' + (c.senior ? 'national' : 'portefeuille_' + c.pf.id), [['Structure', 'Type', 'Ville', 'Commercial BBL', 'PDV', 'CA 30 j (F)', 'Encaissements 30 j (F)', 'Reste à reverser (F)', 'Échu (F)', 'Commissions non réglées (F)']].concat(s.orgs.map(function (o) { return [o.name, o.type, o.city, o.com, o.pdvs, o.ca30, o.enc30, o.due, o.overdue, o.commDue]; }))); },
+  gcsv: function () { var c = gestCtx(); var s = c.senior ? portfolioSummary(null) : c.pf ? portfolioSummary(c.pf.id, true) : null; if (!s) return;
+    csv('BBL_' + (c.senior ? 'national' : 'portefeuille_' + c.pf.id), [['Structure', 'Type', 'Ville', 'Commercial BBL', 'PDV', 'CA 30 j (F)', 'Encaissements 30 j (F)', 'Reste à reverser (F)', 'Échu (F)'].concat(c.senior ? ['Commissions non réglées (F)'] : [])].concat(s.orgs.map(function (o) { return [o.name, o.type, o.city, o.com, o.pdvs, o.ca30, o.enc30, o.due, o.overdue].concat(c.senior ? [o.commDue] : []); }))); },
   pfnew: function () { return run('pfSave', { name: val('pf_n') }, { close: false }); },
   pforg: function (x) { return run('pfAssignOrg', { org: x, pf: val('pfo_' + x) || null }, { close: false }); },
   pfgest: function (x) { return run('pfAssignGest', { user: x, pf: val('pfg_' + x) || null }, { close: false }); },

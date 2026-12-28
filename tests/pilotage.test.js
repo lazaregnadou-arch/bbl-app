@@ -5,18 +5,29 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const SRC = path.join(__dirname, '..', 'src'), rd = f => fs.readFileSync(path.join(SRC, f), 'utf8');
 function load(role, ref) {
   const nop = () => { }, ctx = { UI: {}, A: {}, SV: { v: 1 }, ME: null, MODE: 'local', API: 'api/', roleLabel: () => role, document: { addEventListener: nop, documentElement: { clientWidth: 390 }, body: { clientWidth: 390 } }, window: { scrollTo: nop }, TextEncoder, console, bars: () => '', osmMap: () => '', pdvLatLng: () => null, ROLE: () => role, act7: () => ({ role, ref }) };
-  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(SRC, '../shared/engine.js'), 'utf8'), ctx); // comme dans le navigateur : tout le moteur est visible
+  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(SRC, '../shared/engine.js'), 'utf8'), ctx); // comme dans le navigateur (mode strict compris) : tout le moteur est visible
   vm.runInContext('bindState(seed())', ctx); if (role !== 'manager') { ctx.who = { role, ref }; vm.runInContext('bindState(viewFor(S, who))', ctx); }
   if (!ctx.esc) ctx.esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  for (const f of ['xlsx.js', 'objectifs.js', 'pilotage.js']) vm.runInContext(rd(f), ctx, { filename: f }); return ctx;
+  for (const f of ['xlsx.js', 'objectifs.js', 'reseau.js', 'pilotage.js']) vm.runInContext("'use strict';" + rd(f), ctx, { filename: f }); return ctx;
 }
-const PROFILS = [['manager', 'mgr1', 'vue,com,ter,dis,sto,fin'], ['commercial', 'com1', 'vue,com,ter,dis,sto'], ['distributeur', 'd1', 'vue,com,ter,dis,sto,fin'], ['partenaire', 'p1', 'vue,com,ter,dis,sto,fin'], ['cdi', 'ci1', 'vue,com,ter,sto'], ['gsenior', 'gs1', 'sto,mvt,det'], ['gest', 'g1', 'sto,mvt,det']];
+const PROFILS = [['manager', 'mgr1', 'vue,com,ter,dis,sto,fin'], ['commercial', 'com1', 'vue,com,ter,dis,sto'], ['distributeur', 'd1', 'vue,com,ter,dis,sto,fin'], ['partenaire', 'p1', 'vue,com,ter,dis,sto,fin'], ['cdi', 'ci1', 'vue,com,ter,sto'], ['daf', 'daf1', 'vue,com,dis,sto,fin'], ['gsenior', 'gs1', 'sto,mvt,det,vue,com,dis,fin'], ['gest', 'g1', 'sto,mvt,det']];
 for (const [role, ref, tabs] of PROFILS) test('tableau de bord ' + role + ' : rubriques, tableaux complets, aucune valeur invalide', () => {
   const c = load(role, ref), L = c.piExpList().L; assert.equal(L.map(t => t.k).join(), tabs);
   for (const t of L) for (const b of t.b) { if (b.rows) b.rows.forEach(r => assert.equal(r.length, b.head.length, b.t)); if (b.acts) assert.equal(b.acts.length, b.rows.length, b.t); assert.doesNotMatch(c.piHtml(b), /undefined|NaN|\[object|Infinity/, b.t); }
 });
 test('sans objectif : « Non défini », sans couleur', () => { const c = load('commercial', 'com1'), h = c.piHtml(c.piHero(c.piCtx())); assert.match(h, /Objectif : Non défini/); assert.doesNotMatch(h, /class="chip [rgy] obc"/); });
 test('gestionnaire senior : le détail montre tout le réseau, la synthèse son stock', () => { const c = load('gsenior', 'gs1'), X = c.piCtx(); assert.equal(X.sc.locs.length, 1); assert.ok(c.piBlocks('det', X)[0].rows.length > 3); });
+test('commissions : visibles des seuls profils prévus ; même total que le moteur', () => {
+  const txt = (role, ref) => { const c = load(role, ref); return c.piExpList().L.map(t => t.b.map(c.piHtml).join('')).join(''); };
+  for (const [r, id] of [['cdi', 'ci1'], ['commercial', 'com1'], ['gest', 'g1']]) assert.doesNotMatch(txt(r, id), /ommission|cession/i, r);
+  for (const [r, id] of [['manager', 'mgr1'], ['dg', 'dg1'], ['daf', 'daf1'], ['gsenior', 'gs1'], ['distributeur', 'd1'], ['partenaire', 'p1']]) assert.match(txt(r, id), /Commissions par commercial/, r);
+  const c = load('gsenior', 'gs1'), X = c.piCtx(), v = c.piExpList().L.find(t => t.k === 'fin').b[0].k.find(k => k.l === 'Commissions générées').v.v; assert.equal(v, c.pilotComm(X.full, X.w[0], X.w[1]).t); assert.ok(v > 0);
+});
+test('répartition : proposition ajustée au total exact, saisie signalée si le total change', () => {
+  const c = load('manager', 'mgr1'), ym = c.ymOf(); c.runCommand('goalSet', { id: 'd1', months: [ym], visites: 101, nouveaux: 7, qty: { 'BBL-TRB': 333 } }, { role: 'manager', ref: 'mgr1' });
+  for (const mode of ['ventes', 'pdv', 'egal', 'prec']) { const D = c.spFill('d1', ym, c.goalPropose('d1', ym, mode)); for (const d of c.goalSplitOf('d1', ym).d) { assert.equal(c.spSum(D, d.k), d.obj, mode); assert.match(c.spLeft(d, D), /Tout est réparti/); } }
+  const D = c.UI.sp, d = c.goalSplitOf('d1', ym).d[0]; D.v[Object.keys(D.v)[0]][d.k] += 2; assert.match(c.spLeft(d, D), /2 en trop/);
+});
 test('export : mêmes valeurs que l’écran, filtres compris ; pas de tableau en double', () => {
   const c = load('manager', 'mgr1'); c.UI.pi = { r: 'manager', tab: 'com', per: 'mois', city: 'Bouaké' }; const X = c.piCtx(); c.UI.pix = {}; const L = c.piExpList(); L.L.forEach(t => t.b.forEach((_, i) => { c.UI.pix[t.k + ':' + i] = true; }));
   const T = c.piExpTables(L); assert.equal(T.filter(t => /^Chiffre d’affaires/.test(t.t)).length, 1); assert.equal(T[0].rows[0][1].v, X.R.ca); assert.ok(c.piInfo(X).some(r => /Bouaké/.test(r[1])));
