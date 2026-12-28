@@ -251,10 +251,10 @@ function entryPanel() { var W = entriesOf('en attente'), H = entriesOf().filter(
     '<div class="sec-t">En attente de validation</div>' + (W.map(function (m) { return '<div class="card" style="border:2px solid #E07B00">' + moveRow(m) + '<div class="xs muted">Document : ' + esc(m.docRef || '—') + (m.note ? ' · ' + esc(m.note) : '') + '</div><button class="btn gold mt8" data-a="mvsheet" data-x="' + m.id + '">Vérifier, puis valider ou rejeter</button></div>'; }).join('') || '<div class="card small muted">Aucune entrée en attente</div>') +
     '<div class="sec-t">Entrées déjà traitées</div><div class="card list">' + (H.map(function (m) { return moveRow(m); }).join('') || '<div class="small muted">Aucune</div>') + '</div>'; }
 function vNational() {
-  var r = ROLE(); var tabs = r === 'rcom' ? [['vis', 'Visibilité'], ['rpt', 'Rapports IA']] : r === 'dg' ? [['dash', 'Tableau de bord'], ['val', 'Entrées à valider' + entryBadge()], ['ventes', 'Ventes'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['stock', 'Stocks'], ['map', 'Carte'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports reçus']]
-    : [['dash', 'Tableau de bord'], ['ventes', 'Ventes'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['rpt', 'Rapports reçus']];
+  var r = ROLE(); var tabs = r === 'rcom' ? [['vis', 'Visibilité'], ['rpt', 'Rapports IA']] : r === 'dg' ? [['dash', 'Tableau de bord'], ['val', 'Entrées à valider' + entryBadge()], ['ventes', 'Ventes'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['px', 'Catalogues de prix'], ['stock', 'Stocks'], ['map', 'Carte'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports reçus']]
+    : [['dash', 'Tableau de bord'], ['ventes', 'Ventes'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['px', 'Catalogues de prix'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['rpt', 'Rapports reçus']];
   if (!tabs.some(function (t) { return t[0] === UI.nat; })) UI.nat = tabs[0][0];
-  var V = { val: entryPanel, ventes: ventesAll, vis: visModule, rpt: reportsPanel, hours: function () { return hoursPanel(); }, dash: mDash, bi: mBI, fin: mFin, comm: mComm, stock: mStock, map: mMap }[UI.nat];
+  var V = { val: entryPanel, ventes: ventesAll, vis: visModule, rpt: reportsPanel, hours: function () { return hoursPanel(); }, dash: mDash, bi: mBI, fin: mFin, comm: mComm, px: mPrix, stock: mStock, map: mMap }[UI.nat];
   var sub = { dg: 'Directeur Général · vue nationale 360° (validations métier selon circuits)', daf: 'DAF · consultation nationale finance, stocks et visibilité', rcom: 'Directrice Communication · visibilité commerciale nationale' }[r];
   return brandHdr(sub, bell(r)) + '<main>' + '<div class="tabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="' + (UI.nat === t[0] ? 'on' : '') + '" data-a="tab" data-x="nat:' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
     (r !== 'rcom' && UI.nat !== 'val' && UI.nat !== 'ventes' && UI.nat !== 'vis' && UI.nat !== 'rpt' && UI.nat !== 'hours' ? '<div class="note mb8">Consultation : les actions de validation et de modification restent réservées aux profils habilités ; le serveur refuse toute opération non autorisée.</div>' : '') + V() + '</main>';
@@ -274,7 +274,7 @@ function exportLinks(c) {
     : c.pf ? '<a class="btn line" href="' + API + 'export/portefeuille-' + esc(c.pf.id) + '.csv" download>Export de mon portefeuille (Excel / CSV)</a>' : '');
 }
 function vGest() {
-  var c = gestCtx(); var tabs = [['dash', 'Tableau de bord'], ['actors', 'Acteurs'], ['sales', 'Ventes & livraisons'], ['stock', 'Stocks'], ['fin', 'Finances'], ['hours', 'Horaires'], ['rpt', 'Rapports']];
+  var c = gestCtx(); var tabs = [['dash', 'Tableau de bord'], ['actors', 'Acteurs'], ['sales', 'Ventes & livraisons'], ['stock', 'Stocks'], ['fin', 'Finances'], ['px', 'Catalogues de prix'], ['hours', 'Horaires'], ['rpt', 'Rapports']];
   if (!tabs.some(function (t) { return t[0] === UI.gst; })) UI.gst = 'dash';
   var sub = c.senior ? 'Gestionnaire Senior · stock du Dépôt BBL' : 'Gestionnaire · portefeuille ' + (c.pf ? c.pf.name : 'non attribué');
   var ml = actorLoc(c.a), todoN = S.moves.filter(function (m) { return (m.from === ml && m.status === 'en attente' && m.type !== T_ADJ) || (m.to === ml && (handWait(m) || m.status === 'en transit')); }).length;
@@ -282,7 +282,7 @@ function vGest() {
   var recN = S.recouv.filter(recMine).length; if (recN) tabs = tabs.map(function (t) { return t[0] === 'fin' ? ['fin', 'Finances <span class="chip or" style="padding:0 6px">' + recN + '</span>'] : t; });
   var body;
   if (!c.senior && !c.pf) body = '<div class="card"><b>Aucun portefeuille ne vous est attribué.</b><p class="small muted mt8">Le DCM doit vous rattacher à un portefeuille. Aucune donnée n’est affichée en attendant.</p></div>';
-  else body = ({ dash: gDash, actors: gActors, sales: gSales, stock: gStock, fin: gFin, hours: function () { return hoursPanel(); }, rpt: function () { return reportsPanel(); } }[UI.gst])(c);
+  else body = ({ dash: gDash, actors: gActors, sales: gSales, stock: gStock, px: mPrix, fin: gFin, hours: function () { return hoursPanel(); }, rpt: function () { return reportsPanel(); } }[UI.gst])(c);
   return brandHdr(sub, bell(notifKeysOf(c.a)[0])) + '<main><div class="tabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="' + (UI.gst === t[0] ? 'on' : '') + '" data-a="tab" data-x="gst:' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
     '<div class="note mb8">' + (c.senior ? 'Vous tenez le stock du Dépôt BBL : vous enregistrez les entrées (validées par le DG ou le DCM) et vous approvisionnez les gestionnaires. Le reste (finances, contrats, structures) est en consultation.'
       : 'Vous gérez votre stock : vous le recevez du Dépôt BBL et vous approvisionnez les commerciaux, distributeurs et partenaires de votre portefeuille. Vous confirmez aussi les fonds recouvrés auprès des PDV qui vous sont remis (onglet Finances). Le reste (versements, contrats, validations du DCM) est en consultation.') + '</div>' + body + '</main>';
@@ -380,7 +380,7 @@ var gestsOfPf = function (pf) { return pf ? S.users.filter(function (u) { return
 function optList(list, cur, empty) { return (empty ? '<option value="">' + empty + '</option>' : '') + list.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (String(cur) === String(x[0]) ? ' selected' : '') + (x[2] ? ' disabled' : '') + '>' + esc(x[1]) + '</option>'; }).join(''); }
 var cityList = function () { return Object.keys(CITIES).map(function (c) { return [c, c]; }); };
 /* ville saisie au clavier, avec suggestions (villes connues + villes déjà saisies) ; toute ville est acceptée */
-function citySuggest() { var seen = {}; Object.keys(CITIES).concat((S.pdvs || []).map(function (p) { return p.city; }), (S.orgs || []).map(function (o) { return o.city; }), (S.users || []).map(function (u) { return u.city; })).forEach(function (c) { if (c && !seen[String(c).toLowerCase()]) seen[String(c).toLowerCase()] = c; }); return Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return a.localeCompare(b, 'fr'); }); }
+function citySuggest() { var seen = {}; Object.keys(CITY_GPS).concat((S.pdvs || []).map(function (p) { return p.city; }), (S.orgs || []).map(function (o) { return o.city; }), (S.users || []).map(function (u) { return u.city; })).forEach(function (c) { if (c && !seen[String(c).toLowerCase()]) seen[String(c).toLowerCase()] = c; }); return Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return a.localeCompare(b, 'fr'); }); }
 function cityField(id, label, cur, ch) { return '<div><label class="f" for="' + id + '">' + label + '</label><input id="' + id + '" class="inp" list="' + id + '_dl" autocomplete="off" autocapitalize="words" placeholder="Saisissez la ville" value="' + esc(cur || '') + '"' + (ch ? ' data-ch="' + ch + '"' : '') + '><datalist id="' + id + '_dl">' + citySuggest().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>'; }
 var comList = function () { return COMS().map(function (u) { return [u.id, u.name + (u.city ? ' · ' + u.city : '') + (u.zone ? ' · ' + u.zone : '')]; }); };
 var gestList = function () { return S.users.filter(function (u) { return u.role === 'GEST' && u.status !== 'inactif'; }).map(function (u) { var n = pfName(u.pf); return [u.id, u.name + ' · ' + (n ? 'portefeuille ' + n : 'sans portefeuille (à attribuer d’abord)'), !n]; }); };
@@ -485,6 +485,7 @@ function visitIdent(V) {
     cityField('vi_ci', 'Ville', city) + field('vi_co', 'Commune / quartier', I.commune, ' list="vi_coms"') + '</div><datalist id="vi_coms">' + (city === 'Abidjan' ? COMMUNES : [city]).map(function (c) { return '<option value="' + c + '">'; }).join('') + '</datalist>' +
     selField('vi_o', 'Livré par (distributeur ou partenaire)', mine.map(function (o) { return [o.id, o.type === 'BBL' ? 'BBL Energy (livraison directe)' : o.name]; }), I.org || mine[0].id) +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="vi_alc" ' + (I.alc ? 'checked' : '') + '> Licence de vente d’alcool vérifiée</label>' +
+    (V.dupMsg && !V.forceNew ? '<div class="note mt12" style="border-color:#E59A12">' + esc(V.dupMsg) + '<button class="btn line sm mt8" data-a="vnewsure">C’est un autre point de vente : le créer</button></div>' : '') + (gpsBad(g) ? '<div class="note mt12">Position à ±' + g.acc + ' m : trop imprécise, elle ne sera pas retenue. Sortez à l’air libre pendant la visite, elle sera fixée dès qu’elle est précise à 50 m.</div>' : '') +
     '<button class="btn gold mt12" data-a="vnewgo">Enregistrer le PDV et continuer la visite</button></div>';
 }
 
@@ -536,11 +537,13 @@ Object.assign(A, {
     catch (e) { if (!e.offline) return toast(e.message); V.match = pdvMatch(q).map(function (c) { c.mine = c.com === S.session.com; return c; }); toast('Hors connexion : recherche limitée à vos PDV'); }
     V.forceNew = false; var s = V.match.filter(function (c) { return c.level === 'sûr' && c.mine; })[0]; if (s) toast('Point de vente reconnu : ' + s.name); },
   vuse: function (x) { var V = UI.visit; if (!x || !pdv(x)) return toast('PDV hors de votre portefeuille'); V.pdv = x; V.step = 1; V.match = null; window.scrollTo(0, 0); }, // la photo et la position déjà prises servent à la visite
-  vnew: function () { keepIdent(); UI.visit.forceNew = true; },
+  vnew: function () { keepIdent(); UI.visit.forceNew = true; UI.visit.dupMsg = ''; },
+  vnewsure: function () { A.vnew(); return A.vnewgo(); },
   vidfake: function () { var V = UI.visit; keepIdent(); V.photo = fakePhoto((V.ident || {}).name || 'Point de vente'); V.photoHash = 'demo' + Math.random().toString(36).slice(2); V.phash = ''; if (!V.gps || V.gps.err) V.gps = { acc: ri(4, 22), demo: true }; V.match = null; },
   vnewgo: async function () { var V = UI.visit; var I = keepIdent(); if (!I.name) return toast('Nom du point de vente obligatoire'); if (!I.commune) return toast('Commune / quartier obligatoire'); if (!I.type) return toast('Choisissez le type de point de vente'); if (!V.photo) return toast('Photo de la façade obligatoire');
     var g = V.gps && !V.gps.err && V.gps.lat != null ? V.gps : {};
-    var r = await run('pdvCreate', { name: I.name, tel: I.tel, gerant: I.gerant, type: I.type, classe: I.classe, city: I.city, commune: I.commune, org: I.org, alc: !!I.alc, lat: g.lat, lng: g.lng, acc: g.acc, phash: V.phash || '', photoData: photoPayload(V.photo), confirmNew: !!V.forceNew }, { close: false });
+    var id = V.newId || (V.newId = newPdvId()), r = await run('pdvCreate', { id: id, name: I.name, tel: I.tel, gerant: I.gerant, type: I.type, classe: I.classe, city: I.city, commune: I.commune, org: I.org, alc: !!I.alc, lat: g.lat, lng: g.lng, acc: g.acc, at: g.at, phash: V.phash || '', photoData: photoPayload(V.photo), confirmNew: !!V.forceNew }, { close: false, onErr: function (m) { if (!isDupErr(m)) return false; V.dupMsg = m; return true; } });
+    if (r && !r.id && pdv(id)) r = { id: id }; // hors connexion, ou réponse perdue puis renvoyée : la visite continue sur le PDV créé
     if (r && r.id) { V.pdv = r.id; V.step = 1; V.match = null; window.scrollTo(0, 0); } },
   accdelgo: async function (x) { try { var r = await api('admin/users', { action: 'delete', id: +x }); UI.acc = r.users; if (r.state) applyServer(r); closeSheet(); toast('Compte supprimé (journalisé)'); } catch (e) { toast(e.message); } },
   /* gestionnaires et portefeuilles */

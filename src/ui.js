@@ -22,7 +22,7 @@ function loadLocal() {
   if (!st) { try { var old = localStorage.getItem(OLD_KEY); if (old) { safeBackup('v6', old); st = migrate(JSON.parse(old)); } } catch (e) { st = null; } }
   else if (st.v !== ENGINE_VERSION) { safeBackup('v' + st.v, raw); st = migrate(st); }
   if (!st) st = seed();
-  bindState(st); if (!S.role) S.role = 'manager';
+  bindState(st); if (!S.role) S.role = 'manager'; suiviSweep(now());
 }
 function safeBackup(tag, raw) { try { localStorage.setItem('bbl_backup_' + tag + '_' + Date.now(), raw); } catch (e) { /* place insuffisante */ } }
 function saveLocal() {
@@ -49,7 +49,7 @@ async function run(cmd, payload, opts) {
   if (MODE === 'local') {
     var snap = JSON.stringify(S);
     try { var r = runCommand(cmd, payload, localActor()); saveLocal(); if (r.msg && !r.quiet && !opts.silent) toast(r.msg); if (opts.close !== false) closeSheet(); return r; }
-    catch (e) { bindState(JSON.parse(snap)); if (e.biz) { toast(e.message); return null; } console.error(e); toast('Erreur technique : ' + e.message + ' — opération annulée, données inchangées.'); return null; }
+    catch (e) { bindState(JSON.parse(snap)); if (e.biz) { if (!(opts.onErr && opts.onErr(e.message))) toast(e.message); return null; } console.error(e); toast('Erreur technique : ' + e.message + ' — opération annulée, données inchangées.'); return null; }
   }
   setBusy(true);
   try {
@@ -57,7 +57,7 @@ async function run(cmd, payload, opts) {
     applyServer(res); if (res.result && res.result.msg && !res.result.quiet && !opts.silent) toast(res.result.msg); if (opts.close !== false) closeSheet(); return res.result || {};
   } catch (e) {
     if (e.offline && OFFLINE_OK[cmd]) { queueOffline(cmd, payload); if (opts.close !== false) closeSheet(); if (!opts.silent) toast('Hors connexion : opération gardée sur ce téléphone, envoi automatique au retour du réseau (heures réelles conservées).'); return { queued: true }; }
-    if (!e.auth) toast(e.message); return null;
+    if (!e.auth && !(opts.onErr && opts.onErr(e.message))) toast(e.message); return null;
   } finally { setBusy(false); render(); }
 }
 function setBusy(b) { SV.busy = b; document.body.classList.toggle('busy', b); }
@@ -97,7 +97,10 @@ async function api(path, body, method) {
    (ou la vue complète si nécessaire). Sans idx (ancienne copie), on demande la vue complète. */
 function cmdBody(cmd, payload) { return { cmd: cmd, payload: payload, since: SV.idx ? SV.v : 0, d: SV.idx ? 1 : 0, scope: SV.scope }; }
 function applyServer(res) {
-  if (!res) return;
+  if (!res) return; dropTmpPdvs(); // les positions du journal des lignes reçues doivent correspondre
+  try { applyRes(res); } finally { addTmpPdvs(); }
+}
+function applyRes(res) {
   if (res.delta) {
     if (!SV.idx || res.from !== SV.v || !S) { SV.idx = null; setTimeout(function () { pull(true); }, 0); return; } // ne devrait pas arriver : resynchronisation complète
     try { applyDelta(S, SV.idx, SV.lim, res.delta); bindState(S); SV.v = res.v; }
@@ -146,7 +149,7 @@ async function loadOutbox() {
     if (v) { var seen = {}; SV.outbox = (v.outbox || []).concat(ls).filter(function (q) { if (seen[q.id]) return false; seen[q.id] = 1; return true; }); SV.failed = (v.failed || []).concat(ko); }
     SV.idbOk = true; if (ls.length || ko.length) await saveOutbox(); else { localStorage.removeItem(k); localStorage.removeItem(k + '_ko'); }
   } catch (e) { SV.idbOk = false; }
-  if (requeueLost()) await saveOutbox();
+  if (requeueLost()) await saveOutbox(); addTmpPdvs();
 }
 /* remet en file des opérations refusées, dans l'ordre de saisie. Sans risque de doublon : opId, une opération déjà reçue n'est pas réappliquée */
 function requeue(list) {
@@ -161,7 +164,7 @@ async function saveOutbox() {
   if (SV.idbOk !== false) { try { await idbDo('readwrite', function (s) { return s.put(data, k); }); localStorage.removeItem(k); localStorage.removeItem(k + '_ko'); return; } catch (e) { SV.idbOk = false; } }
   try { localStorage.setItem(k, JSON.stringify(SV.outbox)); localStorage.setItem(k + '_ko', JSON.stringify(SV.failed)); } catch (e) { toast('Mémoire du téléphone pleine : synchronisez dès que possible.'); }
 }
-function queueOffline(cmd, payload) { payload.offline = true; payload.ts = payload.ts || Date.now(); payload.opId = payload.opId || 'OP-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); SV.outbox.push({ id: ref('Q'), cmd: cmd, payload: payload, ts: Date.now() }); saveOutbox(); renderTop(); }
+function queueOffline(cmd, payload) { payload.offline = true; payload.ts = payload.ts || Date.now(); payload.opId = payload.opId || 'OP-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); SV.outbox.push({ id: ref('Q'), cmd: cmd, payload: payload, ts: Date.now() }); addTmpPdvs(); saveOutbox(); renderTop(); }
 var MAX_TRIES = 5; // erreur technique du serveur (500) : nouvelles tentatives avant de classer l'opération en « refusée »
 async function flushOutbox() {
   if (!SV.outbox.length || SV.flushing) return; SV.flushing = true;
@@ -172,12 +175,12 @@ async function flushOutbox() {
         SV.failed.push({ q: q, err: e.message, ts: Date.now() }); dequeue(q); toast('Opération hors connexion refusée par le serveur : ' + e.message); } }
   } finally { SV.flushing = false; renderTop(); render(); }
 }
-function dequeue(q) { SV.outbox = SV.outbox.filter(function (x) { return x !== q; }); saveOutbox(); } // par identité : la file peut changer pendant l'envoi
+function dequeue(q) { SV.outbox = SV.outbox.filter(function (x) { return x !== q; }); addTmpPdvs(); saveOutbox(); } // par identité : la file peut changer pendant l'envoi
 window.addEventListener('online', function () { pull(true); });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) pull(); });
 
 /* ---------- UI ---------- */
-var UI = { pv: 'home', bi: 'wow', biMode: 'roll', mgr: 'dash', com: 'home', org: 'home', cdi: 'home', sheet: null, visit: null, sell: null, mapLayer: 'statut', mapCity: null, period: 30, par: 'gen' };
+var UI = { pv: 'home', bi: 'wow', biMode: 'roll', mgr: 'dash', com: 'home', org: 'home', cdi: 'home', sheet: null, visit: null, sell: null, mapLayer: 'statut', mf: {}, period: 30, par: 'gen' };
 var roleLabel = function () { return actorName(MODE === 'server' ? { role: ME.role, ref: ME.ref, name: ME.name } : localActor()); };
 var toastT;
 function toast(m) { var el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
@@ -263,9 +266,10 @@ function ciMap(opts) {
   var points = list.map(function (p) { var pos = pdvLatLng(p); if (!pos) return null; var c = col(p);
     return { id: p.id, ll: pos.ll, approx: pos.approx, acc: pos.approx ? null : p.gpsAcc, color: layer === 'terrain' ? '#c9c6be' : c, stroke: c === '#ffffff' ? '#1D1D22' : '#fff', title: p.name + ' — ' + pdvStatus(p), action: 'pdv' }; }).filter(Boolean);
   var marks = S.orgs.filter(function (o) { return o.type !== 'BBL' && CITY_GPS[o.city]; }).map(function (o) { var g = CITY_GPS[o.city], d = o.type === 'Partenaire' ? 0.03 : -0.03;
-    return { ll: [g[0] + 0.03, g[1] + d], label: o.type[0], color: o.type === 'Partenaire' ? '#E59A12' : '#1D1D22', title: o.type + ' · ' + shortName(o.id) }; });
+    return { id: o.id, ll: [g[0] + 0.03, g[1] + d], label: o.type[0], color: o.type === 'Partenaire' ? '#E59A12' : '#1D1D22', title: o.type + ' · ' + shortName(o.id) }; });
   var halos = layer === 'ruptures' ? Object.keys(CITY_GPS).map(function (n) { var k = S.alerts.filter(function (a) { if (a.status === 'résolue') return false; var o = a.target.indexOf('org:') === 0 ? org(a.target.slice(4)) : null; var p = pdv(a.target); return (o && o.city === n) || (p && p.city === n); }).length;
     return k ? { ll: CITY_GPS[n], m: 4000 + k * 2500, color: '#B83227' } : null; }).filter(Boolean) : [];
+  if (opts.mf) marks = S.orgs.filter(function (o) { var F = opts.mf; return o.type !== 'BBL' && CITY_GPS[o.city] && (!F.reg || regionOf(o.city) === F.reg) && (!F.city || o.city === F.city) && (!F.pf || o.pf === F.pf) && (!F.com || o.com === F.com) && (!(F.part || F.dist) || o.id === F.part || o.id === F.dist); }).map(function (o) { return marks.find(function (m) { return m.id === o.id; }); }).filter(Boolean);
   if (opts.visits) { points = points.concat(opts.visits.slice().reverse().map(visPoint)); marks = []; } // vue « Terrain » : les équipes, sans repères de structures
   return osmMap({ key: 'ci', points: points, marks: marks, halos: halos, focus: opts.visits ? opts.visits.map(function (v) { return [v.gps.lat, v.gps.lng]; }) : null, filtre: layer === 'terrain' ? 'terrain|' + (opts.filtre || '') : opts.filtre || '', label: 'Carte des points de vente' });
 }
@@ -461,13 +465,13 @@ function reqSheet() {
 }
 
 /* ============ Espace Manager (administration + supervision) ============ */
-var MGR_TABS = [['dash', 'Tableau de bord'], ['val', 'Validations'], ['ventes', 'Ventes'], ['obj', 'Objectifs'], ['def', 'Défectueux'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['ctr', 'Contrats'], ['net', 'Réseaux'], ['map', 'Carte'], ['cap', 'Conquête'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports IA'], ['alerts', 'Alertes'], ['par', 'Paramètres']];
+var MGR_TABS = [['dash', 'Tableau de bord'], ['val', 'Validations'], ['ventes', 'Ventes'], ['obj', 'Objectifs'], ['def', 'Défectueux'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['px', 'Catalogues de prix'], ['ctr', 'Contrats'], ['net', 'Réseaux'], ['map', 'Carte'], ['cap', 'Conquête'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports IA'], ['alerts', 'Alertes'], ['par', 'Paramètres']];
 var brandHdr = function (sub, extra) { return '<div class="hdr"><div class="row"><img src="' + LOGO + '" alt="BBL" style="height:38px;width:auto"><div><div class="logo" style="font-size:17px">BBL ENERGY</div><div class="sub">' + sub + '</div></div><div class="sp"></div>' + (extra || '') + '</div></div>'; };
 var bell = function (to) { var n = unread(to); return '<button class="icon-btn" aria-label="Notifications" data-a="notifs" data-x="' + to + '">' + I.bell + (n ? '<span class="badge">' + n + '</span>' : '') + '</button>'; };
 function vManager() {
   var al = piAlerts(); var pend = S.moves.filter(function (m) { return m.status === 'en attente'; }).length; var pv = S.versements.filter(function (v) { return v.status === 'à confirmer'; }).length;
   var tabs = '<div class="tabs" role="tablist">' + MGR_TABS.map(function (x) { var k = x[0]; return '<button role="tab" class="' + (UI.mgr === k ? 'on' : '') + '" data-a="tab" data-x="mgr:' + k + '">' + x[1] + (k === 'alerts' && al.length ? ' <span class="chip r" style="padding:2px 6px">' + al.length + '</span>' : '') + (k === 'val' && pend ? ' <span class="chip y" style="padding:2px 6px">' + pend + '</span>' : '') + (k === 'fin' && pv ? ' <span class="chip y" style="padding:2px 6px">' + pv + '</span>' : '') + '</button>'; }).join('') + '</div>';
-  var V = { par: mPar, val: mVal, ventes: ventesAll, obj: mObj, def: mDef, dash: mDash, bi: mBI, fin: mFin, comm: mComm, ctr: mCtr, net: mNet, map: mMap, cap: mCap, stock: mStock, alerts: mAlerts, vis: visModule, hours: function () { return hoursPanel(); }, rpt: reportsPanel }[UI.mgr] || mDash;
+  var V = { par: mPar, val: mVal, ventes: ventesAll, obj: mObj, def: mDef, dash: mDash, bi: mBI, fin: mFin, comm: mComm, ctr: mCtr, px: mPrix, net: mNet, map: mMap, cap: mCap, stock: mStock, alerts: mAlerts, vis: visModule, hours: function () { return hoursPanel(); }, rpt: reportsPanel }[UI.mgr] || mDash;
   return brandHdr('Espace DCM (Manager BBL) · administration et supervision', bell('mgr')) + '<main>' + tabs + V(al) + '</main>';
 }
 function weeklyEnc(n, filt) { n = n || 10; var C = cashVers(); return Array.from({ length: n }, function (_, i) { var w = weekWindow(n - 1 - i); return { l: i === n - 1 ? 'S' : 'S-' + (n - 1 - i), v: C.filter(function (v) { return v.ts >= w[0] && v.ts < w[1] && (!filt || filt(v)); }).reduce(function (x, v) { return x + v.amount; }, 0) }; }); }
@@ -526,13 +530,11 @@ function mComm() {
     '<button class="btn line" data-a="csvcomm">Exporter les commissions (CSV)</button>';
 }
 function mCtr() {
-  return '<div class="note g mb8">Chaque acteur a un contrat personnalisé. Vous fixez pour chacun le prix de cession et le prix conventionnel ; un nouveau prix s’applique à partir de sa date, jamais aux ventes déjà faites.</div>' +
+  return '<div class="note g mb8">Échéance, crédit et conditions de chaque partenaire et distributeur. Les prix se règlent dans « Catalogues de prix ».</div>' +
     S.contracts.map(function (c) { var o = org(c.org); if (!o) return ''; var exp = (c.end - now()) / DAY; return '<div class="card"><div class="row between"><div><b>' + esc(shortName(o.id)) + '</b><div class="xs muted">' + c.id + ' · ' + o.type + ' · du ' + dfull(c.start) + ' au ' + dfull(c.end) + '</div></div><span class="chip ' + (exp < 30 ? 'r' : '') + '" style="flex-shrink:0;white-space:nowrap">' + (exp < 0 ? 'expiré' : exp < 30 ? 'expire dans ' + Math.round(exp) + ' j' : c.status) + '</span></div>' +
-      '<div style="overflow-x:auto"><table class="tbl mt8" style="white-space:nowrap"><tr><th>Produit</th><th style="text-align:right">Cession</th><th style="text-align:right">Conventionnel</th></tr>' + PRODUCTS.map(function (p) { return '<tr><td>' + p.short + '</td><td style="text-align:right"><b>' + fmt(cessPrice(o.id, p.sku)) + '</b></td><td style="text-align:right"><b>' + fmt(convPrice(o.id, p.sku)) + '</b></td></tr>'; }).join('') + '</table></div>' +
       '<div class="xs muted mt8">Plafond de crédit ' + fmtM(c.credit) + ' F · versement sous ' + c.delay + ' j · commissions ' + c.period + 's' + '</div>' +
-      (priceHist(c).length ? '<details class="xs mt8"><summary>Historique des prix (' + priceHist(c).length + ')</summary>' + priceHist(c).slice(0, 30).map(function (z) { var a = z[0]; return '<div class="mt8">' + P(a.sku).short + ' · ' + z[1] + ' ' + fmtN(a.old || 0) + ' → <b>' + fmtN(a.price) + '</b> à partir du ' + dfull(a.from) + (a.by ? ' · ' + esc(a.by) : '') + '</div>'; }).join('') + '</details>' : '') +
       ((c.history || []).length ? '<div class="xs muted mt8">' + c.history.length + ' modification(s) historisée(s), dernière le ' + dt(c.history[c.history.length - 1].ts) + '</div>' : '') +
-      '<div class="grid2 mt8"><button class="btn gold sm" style="width:100%" data-a="prix" data-x="' + o.id + '">Modifier les prix</button><button class="btn line sm" style="width:100%" data-a="ctredit" data-x="' + c.id + '">Échéance, crédit, conditions</button></div></div>'; }).join('');
+      '<div class="grid2 mt8"><button class="btn gold sm" style="width:100%" data-a="pxcat" data-x="' + o.id + '">Catalogue de prix</button><button class="btn line sm" style="width:100%" data-a="ctredit" data-x="' + c.id + '">Échéance, crédit, conditions</button></div></div>'; }).join('');
 }
 function mNet() {
   var row = function (o) { var t = myCdis(o.id).filter(function (u) { return u.status !== 'inactif'; }), st = goalSplitOf(o.id, ymOf()).st; return '<div class="it" data-a="actor" data-x="' + o.id + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(shortName(o.id)) + ' ›</div><div class="xs muted">' + esc(o.city) + ' · commercial BBL ' + esc(uname(o.com)) + '</div><div class="xs muted">' + (t.length ? t.length + ' commercial(aux) : ' + esc(t.map(function (u) { return u.name; }).join(', ')) : 'aucun commercial') + '</div></div><span class="chip ' + SP_ST[st][1] + '">' + SP_ST[st][0] + '</span></div>'; };
@@ -555,29 +557,17 @@ function actorSheet(id) {
     (seesComm(ROLE()) ? '<tr><td class="muted">Commissions</td><td style="text-align:right">' + fmt(commSum(id, function () { return true; })) + '</td></tr>' : '') + '</table>' +
     (canValidate() ? '<label class="f" for="ra_c">Commercial BBL responsable</label><select id="ra_c" class="inp">' + COMS().map(function (u) { return '<option value="' + u.id + '"' + (u.id === o.com ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select>' +
       '<label class="row small mt8" style="gap:8px"><input type="checkbox" id="ra_p" checked> Transférer aussi ses PDV au nouveau commercial</label><button class="btn line mt8" data-a="reassign" data-x="' + id + '">Changer le commercial responsable</button>' +
-      '<button class="btn line mt8" data-a="obgo" data-x="' + id + '">Fixer ses objectifs mensuels</button><button class="btn line mt8" data-a="prix" data-x="' + id + '">Prix de cession et prix conventionnels</button>' : '');
-}
-function mMap() {
-  var L = UI.mapLayer, c = UI.mapCity; var list = c ? S.pdvs.filter(function (p) { return p.city === c; }) : S.pdvs; var st = {}; list.forEach(function (p) { var s = pdvStatus(p); st[s] = (st[s] || 0) + 1; });
-  var q = (UI.q || '').toLowerCase(); var gpsN = list.filter(function (p) { return p.lat != null && !p.demoPos; }).length, vagN = list.filter(function (p) { return p.lat != null && !p.demoPos && p.gpsAcc > 50; }).length;
-  var TV = L === 'terrain' ? todayVisits(function (v) { return !c || (pdv(v.pdv) || {}).city === c; }) : null;
-  return '<div class="seg mb8">' + [['statut', 'Statut PDV'], ['nouveaux', 'Conquête'], ['ruptures', 'Ruptures'], ['terrain', 'Terrain']].map(function (x) { return '<button class="' + (L === x[0] ? 'on' : '') + '" data-a="layer" data-x="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-    ciMap({ layer: L, pdvs: list, filtre: c || '', visits: TV }) + (TV ? '<div class="row wrap mt8 xs muted" style="gap:10px"><span style="color:#1E8E4E">● en visite maintenant</span><span style="color:#2F6FB5">● visite finie aujourd’hui</span><span style="color:#9a9a9a">● PDV</span><span>· carte à jour toutes les ' + CONFIG.mapSyncSeconds + ' secondes</span></div>' + teamList(TV) : '<div class="row wrap mt8 xs muted" style="gap:10px"><span>● actif</span><span style="color:#E59A12">● nouveau / réactivé</span><span style="color:#9a9a9a">● inactif</span><span>○ créé</span><span>■ D / <span style="color:#E59A12">■</span> P</span><span>· touchez un point pour la fiche</span></div>') +
-    '<div class="row wrap mt12" style="gap:6px"><button class="chip ' + (!c ? 'g' : 'n') + '" data-a="mapcity" data-x="">National</button>' + Object.keys(CITIES).map(function (n) { return '<button class="chip ' + (c === n ? 'g' : 'n') + '" data-a="mapcity" data-x="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
-    '<div class="card mt12"><b>' + (c || 'Côte d’Ivoire') + '</b> <span class="xs muted">· ' + list.length + ' PDV · ' + gpsN + ' géolocalisé(s)' + (vagN ? ', dont ' + vagN + ' à préciser (plus de 50 m)' : '') + '</span><div class="grid3 mt8">' + ['Actif', 'Nouveau actif', 'Réactivé', 'Inactif', 'Créé'].map(function (s) { return '<div class="kpi" style="box-shadow:none;background:var(--soft-g)"><div class="l">' + s + '</div><div class="v" style="font-size:17px">' + (st[s] || 0) + '</div></div>'; }).join('') + '</div></div>' +
-    '<label class="f" for="q">Rechercher un PDV</label><input class="inp" id="q" placeholder="Nom, code, commune ou téléphone" data-ch="search" value="' + esc(UI.q || '') + '">' +
-    (q ? '<div class="card list mt8">' + (S.pdvs.filter(function (p) { return (p.name + p.code + p.phone + p.commune).toLowerCase().indexOf(q) >= 0; }).slice(0, 12).map(function (p) { return '<div class="it" data-a="pdv" data-x="' + p.id + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + p.code + ' · ' + esc(p.commune) + ' · ' + esc(shortName(p.org)) + '</div></div><span class="chip ' + (isActive(p) ? '' : 'n') + '">' + pdvStatus(p) + '</span></div>'; }).join('') || '<div class="small muted">Aucun résultat</div>') + '</div>' : '') +
-    '<button class="btn line mt12" data-a="csvpdv">Exporter les PDV (CSV)</button>';
+      '<button class="btn line mt8" data-a="obgo" data-x="' + id + '">Fixer ses objectifs mensuels</button><button class="btn line mt8" data-a="pxcat" data-x="' + id + '">Catalogue de prix et marges</button>' : '');
 }
 /* correction du type d'un PDV déjà enregistré : son commercial BBL et le DCM */
-function typeBtn(p) { return ROLE() === 'manager' || (ROLE() === 'commercial' && p.com === S.session.com) ? '<button class="btn line sm mt8" data-a="pdvtype" data-x="' + p.id + '">Corriger le type</button>' : ''; }
+function typeBtn(p) { return ROLE() === 'manager' || (ROLE() === 'commercial' && p.com === S.session.com) ? '<button class="btn line sm mt8" data-a="pdvtype" data-x="' + p.id + '">Corriger le type</button> <button class="btn line sm mt8" data-a="pdvplace" data-x="' + p.id + '">Corriger le lieu</button>' : ''; }
 function typeSheet(id) { var p = pdv(id); if (!p) return '<h3>PDV introuvable</h3>';
   return '<h3>Corriger le type</h3><p class="small muted">' + esc(p.name) + ' · type actuel : <b>' + esc(p.type) + '</b></p><label class="f" for="pt_t">Nouveau type</label><select id="pt_t" class="inp"><option value="">— choisir —</option>' + PDV_TYPES.filter(function (t) { return t !== p.type; }).map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select><button class="btn gold mt12" data-a="pdvtypego" data-x="' + p.id + '">Enregistrer</button>'; }
 var pdvCanEdit = function (p) { return ROLE() === 'manager' || (ROLE() === 'commercial' && p.com === S.session.com); };
 function contactSheet(id) { var p = pdv(id); return '<h3>Gérant et téléphone</h3><p class="small muted">' + esc(p.name) + ' · ' + p.code + '</p>' + field('pc_g', 'Nom du gérant', p.gerant || '', ' maxlength="80"') + field('pc_t', 'Téléphone du gérant', p.phone === '—' ? '' : p.phone, ' inputmode="tel" maxlength="30"') + '<button class="btn gold mt12" data-a="pdvcontactgo" data-x="' + p.id + '">Enregistrer</button>'; }
 function pdvSheet(id) {
   var p = pdv(id); if (!p) return '<h3>PDV introuvable</h3>'; var sales = S.sales.filter(function (s) { return s.buyer === id; }).sort(function (a, b) { return b.ts - a.ts; }); var vis = S.visits.filter(function (v) { return v.pdv === id; }).sort(function (a, b) { return b.ts - a.ts; });
-  return '<h3>' + esc(p.name) + '</h3><div class="row wrap" style="gap:6px"><span class="chip">' + pdvStatus(p) + '</span><span class="chip n">Classe ' + p.classe + '</span><span class="chip n">' + esc(p.type) + '</span>' + (p.alc ? '<span class="chip n">licence alcool</span>' : '') + (p.connected ? '<span class="chip g">compte PDV actif</span>' : '') + '</div>' + typeBtn(p) +
+  return '<h3>' + esc(p.name) + '</h3><div class="row wrap" style="gap:6px"><span class="chip">' + pdvStatus(p) + '</span><span class="chip n">Classe ' + p.classe + '</span><span class="chip n">' + esc(p.type) + '</span>' + (p.alc ? '<span class="chip n">licence alcool</span>' : '') + (p.connected ? '<span class="chip g">compte PDV actif</span>' : '') + '</div>' + suiviCard(id) + typeBtn(p) +
     '<table class="tbl mt12"><tr><td class="muted">Code</td><td>' + p.code + '</td></tr><tr><td class="muted">Zone</td><td>' + esc(p.commune) + ', ' + esc(p.city) + '</td></tr><tr><td class="muted">Structure</td><td>' + esc(shortName(p.org)) + ' · ' + esc(uname(p.com)) + '</td></tr>' +
     '<tr><td class="muted">Gérant</td><td>' + esc(p.gerant || 'non renseigné') + '</td></tr><tr><td class="muted">Téléphone</td><td>' + esc(p.phone) + (pdvCanEdit(p) ? ' <button class="chip n" data-a="pdvcontact" data-x="' + p.id + '">Modifier</button>' : '') + '</td></tr>' + (p.dupOf ? '<tr><td class="muted">Doublon</td><td>confirmé, de ' + esc((pdv(p.dupOf) || {}).name || p.dupOf) + ' : ne compte plus dans les recrutements</td></tr>' : '') +
     '<tr><td class="muted">GPS</td><td>' + (p.lat != null ? p.lat.toFixed(6) + ', ' + p.lng.toFixed(6) + (p.gpsAcc ? ' (±' + p.gpsAcc + ' m, ' + gpsLevel(p.gpsAcc) + ')' : '') + (p.gpsTs ? ' · relevée le ' + dfull(p.gpsTs) : '') + ' · <a href="https://www.google.com/maps?q=' + p.lat + ',' + p.lng + '" target="_blank" rel="noopener">Itinéraire</a>' : p.demoPos ? 'position fictive (démo)' : 'non enregistré — sera fixé à la prochaine visite géolocalisée') + (ROLE() === 'commercial' && p.com === S.session.com ? '<br><button class="chip n mt8" data-a="pdvgps" data-x="' + p.id + '">' + (p.lat != null ? 'Corriger la position' : 'Relever la position') + '</button>' : '') + '</td></tr><tr><td class="muted">Fréquence d’achat</td><td>' + sales.filter(function (s) { return now() - s.ts < 30 * DAY; }).length + ' achat(s) sur 30 j</td></tr></table>' +
@@ -638,7 +628,7 @@ function mPar() {
     '<label class="f">Fenêtre d’activité d’un PDV (jours)</label><input class="inp" value="' + KA + '" disabled>' +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="pa_vv" ' + (pr.versementValidation ? 'checked' : '') + '> Les versements déclarés doivent être confirmés par le manager avant rapprochement (recommandé)</label>' +
     '<button class="btn mt12" data-a="parsave">Enregistrer</button></div>' +
-    '<div class="card"><b class="small">Contrôle d’intégrité des données</b><div class="small mt8">' + (issues.length ? '<span style="color:#B83227">' + issues.length + ' incohérence(s) :</span><div class="xs">' + issues.slice(0, 10).map(esc).join('<br>') + '</div>' : '✅ Aucun stock négatif, réservations cohérentes avec les mouvements approuvés, aucun double comptage de vente, versements équilibrés.') + '</div>' +
+    suiviParCard() + '<div class="card"><b class="small">Contrôle d’intégrité des données</b><div class="small mt8">' + (issues.length ? '<span style="color:#B83227">' + issues.length + ' incohérence(s) :</span><div class="xs">' + issues.slice(0, 10).map(esc).join('<br>') + '</div>' : '✅ Aucun stock négatif, réservations cohérentes avec les mouvements approuvés, aucun double comptage de vente, versements équilibrés.') + '</div>' +
     ((S.anomalies || []).length ? '<div class="xs muted mt8">' + S.anomalies.length + ' correction(s) automatique(s) enregistrée(s) : ' + esc(S.anomalies.slice(-3).map(function (a) { return a.what; }).join(' | ')) + '</div>' : '') + '</div>' +
     '<div class="card"><b class="small">Catégories de défectueux</b><div class="row wrap mt8" style="gap:6px">' + MOTIFS.map(function (m) { return '<span class="chip n">' + m + '</span>'; }).join('') + '</div></div>' +
     '<button class="btn line" data-a="neworg">+ Créer un partenaire ou un distributeur</button>';
@@ -647,8 +637,7 @@ function parTeam() {
   return '<div class="card list"><b class="small">Managers et périmètres</b>' + S.users.filter(function (u) { return u.role === 'MGR'; }).map(function (u) { return '<div class="it" style="padding:7px 0"><div class="av sm">' + ini(u.name) + '</div><div style="flex:1"><div class="t">' + esc(u.name) + '</div><div class="xs muted">Périmètre national · validation des mouvements · administration</div></div></div>'; }).join('') + '</div>' +
     '<div class="card list"><b class="small">Commerciaux BBL</b>' + COMS().map(function (u) { return '<div class="it" style="padding:8px 0"><div class="av sm">' + ini(u.name) + '</div><div style="flex:1"><div class="t">' + esc(u.name) + '</div><div class="xs muted">' + esc(u.zone || u.city || '') + ' · ' + S.orgs.filter(function (o) { return o.com === u.id; }).length + ' structure(s) · ' + S.pdvs.filter(function (p) { return p.com === u.id; }).length + ' PDV</div></div><button class="btn line sm" data-a="obgo" data-x="' + u.id + '">Objectifs</button></div>'; }).join('') +
     (MODE === 'server' ? '<div class="note g mt8">Un nouveau commercial BBL se crée dans <b>Paramètres › Comptes</b> (profil Commercial BBL) : il apparaît ici automatiquement. Ses objectifs se fixent dans la rubrique <b>Objectifs</b>.</div><button class="btn line mt8" data-a="partab" data-x="acc">Ouvrir les comptes</button></div>'
-      : '<div class="hr"></div><b class="small">Nouveau commercial BBL</b><div class="grid2"><div><label class="f" for="nc_n">Nom</label><input id="nc_n" class="inp"></div>' + cityField('nc_c', 'Ville', '') + '</div><label class="f" for="nc_t">Téléphone</label><input id="nc_t" class="inp" inputmode="tel"><button class="btn line mt8" data-a="newcom">Créer le commercial</button></div>') +
-    '<div class="card"><b class="small">Catalogue — prix de base par pack</b><div class="xs muted">Prix par défaut. Les prix propres à un partenaire ou à un distributeur se fixent dans « Contrats ».</div>' + PRODUCTS.map(function (p) { return '<div class="row between mt8" style="flex-wrap:wrap;gap:6px"><span class="xs" style="flex:1;min-width:150px">' + p.sku + ' · ' + esc(p.name) + ' · ' + p.upp + ' u/pack</span><span class="row" style="gap:4px"><input class="inp" style="width:78px;padding:6px" inputmode="numeric" id="pc_' + p.sku + '" value="' + p.cess + '" aria-label="Cession ' + esc(p.short) + '" title="Cession"><input class="inp" style="width:78px;padding:6px" inputmode="numeric" id="pv_' + p.sku + '" value="' + p.pv + '" aria-label="PV ' + esc(p.short) + '" title="Prix conventionnel par défaut"><button class="chip g" data-a="prodsave" data-x="' + p.sku + '">OK</button></span></div>'; }).join('') + '<div class="xs muted mt8">Colonnes : cession · prix conventionnel par défaut.</div></div>';
+      : '<div class="hr"></div><b class="small">Nouveau commercial BBL</b><div class="grid2"><div><label class="f" for="nc_n">Nom</label><input id="nc_n" class="inp"></div>' + cityField('nc_c', 'Ville', '') + '</div><label class="f" for="nc_t">Téléphone</label><input id="nc_t" class="inp" inputmode="tel"><button class="btn line mt8" data-a="newcom">Créer le commercial</button></div>');
 }
 function parLog() {
   var q = (UI.logq || '').toLowerCase(); var L = S.audit.filter(function (a) { return !q || (a.what + ' ' + a.who).toLowerCase().indexOf(q) >= 0; });
@@ -694,8 +683,8 @@ async function loadAdmin(what) {
 /* ============ Espace Commercial BBL ============ */
 function vCommercial() {
   var me = user(S.session.com); if (!me) return brandHdr('Commercial BBL') + '<main><div class="card">Profil commercial introuvable.</div></main>';
-  var body = UI.visit ? cVisit(visitCtx()) : ({ home: cHome, obj: mObj, pdv: cPdvs, net: cNet, stock: cStock, vis: function () { return visModule(); }, res: function (m) { return cResults(m) + hoursPanel(null, 'Horaires d’activité — moi et mon réseau'); }, rpt: function () { return reportsPanel(); } }[UI.com] || cHome)(me);
-  var nav = UI.visit ? '' : '<nav class="nav">' + [['home', I.home, 'Accueil'], ['obj', I.chart, 'Performances'], ['pdv', I.pin, 'PDV'], ['net', I.users, 'Réseau'], ['stock', I.box, 'Stock'], ['vis', I.eye, 'Visibilité'], ['res', I.chart, 'Résultats'], ['rpt', I.doc, 'Rapports']].map(function (x) { return '<button class="' + (UI.com === x[0] ? 'on' : '') + '" data-a="tab" data-x="com:' + x[0] + '">' + x[1] + x[2] + '</button>'; }).join('') + '</nav>';
+  var body = UI.visit ? cVisit(visitCtx()) : ({ home: cHome, px: mPrix, obj: mObj, pdv: cPdvs, net: cNet, stock: cStock, vis: function () { return visModule(); }, res: function (m) { return cResults(m) + hoursPanel(null, 'Horaires d’activité — moi et mon réseau'); }, rpt: function () { return reportsPanel(); } }[UI.com] || cHome)(me);
+  var nav = UI.visit ? '' : '<nav class="nav">' + [['home', I.home, 'Accueil'], ['obj', I.chart, 'Performances'], ['pdv', I.pin, 'PDV'], ['net', I.users, 'Réseau'], ['stock', I.box, 'Stock'], ['px', I.doc, 'Catalogues de prix'], ['vis', I.eye, 'Visibilité'], ['res', I.chart, 'Résultats'], ['rpt', I.doc, 'Rapports']].map(function (x) { return '<button class="' + (UI.com === x[0] ? 'on' : '') + '" data-a="tab" data-x="com:' + x[0] + '">' + x[1] + x[2] + '</button>'; }).join('') + '</nav>';
   return brandHdr(esc(me.name) + ' · Commercial BBL', bell(me.id)) + '<main>' + body + '</main>' + nav;
 }
 var myPdvs = function (me) { return S.pdvs.filter(function (p) { return p.com === me.id; }); };
@@ -714,7 +703,8 @@ function homeTop(loc, tab) { var n = incoming(loc).length; return (n ? '<div cla
 function homeVisits(L) {
   var openAl = {}; S.alerts.forEach(function (a) { if (a.status !== 'résolue') openAl[a.target] = 1; });
   var V = L.filter(function (p) { return !p.dupOf; }).sort(function (a, b) { return ((openAl[b.id] || 0) - (openAl[a.id] || 0)) || (a.lastVisit || 0) - (b.lastVisit || 0); }).slice(0, 5);
-  return '<div class="sec-t">À visiter en priorité</div><div class="card list">' + (V.map(function (p) { return '<div class="it" data-a="startvisit" data-x="' + p.id + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + esc(p.commune) + ' · dernière visite ' + (p.lastVisit ? dd(p.lastVisit) : 'jamais') + '</div></div>' + (openAl[p.id] ? '<span class="chip r">Rupture</span>' : '<span class="chip n">' + pdvStatus(p) + '</span>') + '</div>'; }).join('') || '<div class="small muted">Aucun PDV pour l’instant : ils s’enregistrent pendant vos visites.</div>') + '</div>';
+  var sa = suiviActive(pilotScope(act7())), SA = sa.slice(0, 5); if (SA.length) { var inS = {}; SA.forEach(function (x) { inS[x.r.pdv] = 1; }); V = V.filter(function (p) { return !inS[p.id]; }).slice(0, Math.max(0, 5 - SA.length)); }
+  return '<div class="sec-t">À visiter en priorité</div><div class="card list">' + (SA.length ? svRows(SA, 'startvisit') : '') + (V.map(function (p) { return '<div class="it" data-a="startvisit" data-x="' + p.id + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + esc(p.commune) + ' · dernière visite ' + (p.lastVisit ? dd(p.lastVisit) : 'jamais') + '</div></div>' + (openAl[p.id] ? '<span class="chip r">Rupture</span>' : '<span class="chip n">' + pdvStatus(p) + '</span>') + '</div>'; }).join('') || (SA.length ? '' : '<div class="small muted">Aucun PDV pour l’instant : ils s’enregistrent pendant vos visites.</div>')) + (sa.length > 5 ? '<button class="btn line mt8" data-a="pitab" data-x="sui">Voir les ' + sa.length + ' PDV sans visite</button>' : '') + '</div>';
 }
 var visitBtn = function () { return '<button class="btn gold mb8" data-a="startvisit">' + ic('cam', 18) + ' Démarrer une visite</button>'; };
 function cHome(me) { return pilotage({ top: visitBtn() + homeTop('com:' + me.id, 'com:stock'), vue: homeVisits(myPdvs(me).slice()) }); }
@@ -722,14 +712,14 @@ function cHome(me) { return pilotage({ top: visitBtn() + homeTop('com:' + me.id,
 function cPdvs(me) { return demandPanel() + cPdvList(me) + debtPanel(); }
 function cPdvList(me) {
   var L = myPdvs(me).slice().sort(function (a, b) { return b.created - a.created; });
-  return '<button class="btn gold mb8" data-a="startvisit">' + ic('cam', 18) + ' Démarrer une visite</button><p class="xs muted mb8">Un nouveau point de vente s’enregistre pendant la visite : photo, position, nom et téléphone. L’application reconnaît seule un PDV déjà enregistré (pas de doublon).</p>' +
+  return '<button class="btn gold mb8" data-a="startvisit">' + ic('cam', 18) + ' Démarrer une visite</button>' + comGpsBox(L) + '<p class="xs muted mb8">Un nouveau point de vente s’enregistre pendant la visite : photo, position, nom et téléphone. L’application reconnaît seule un PDV déjà enregistré (pas de doublon).</p>' +
     '<div class="card list">' + (L.map(function (p) { return '<div class="it" data-a="pdv" data-x="' + p.id + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + p.code + ' · ' + esc(p.commune) + ' · ' + esc(shortName(p.org)) + (p.lat == null ? ' · sans GPS' : '') + '</div></div><span class="chip ' + (isActive(p) ? '' : pdvStatus(p) === 'Inactif' ? 'n' : 'y') + '">' + pdvStatus(p) + '</span></div>'; }).join('') || '<div class="small muted">Aucun PDV</div>') + '</div>';
 }
 function newPdvSheet() {
   var f = UI.np || {};
-  if (f.dups) return '<h3>Doublon possible</h3><p class="small muted">Des PDV proches portent un nom similaire. Vérifiez avant de créer :</p>' +
-    '<div class="list mt8">' + f.dups.map(function (p) { return '<div class="it"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + p.code + ' · ' + (p.d != null ? 'à ' + Math.round(p.d) + ' m · ' : '') + esc(p.commune) + '</div></div><button class="chip" data-a="npuse" data-x="' + p.id + '">C’est lui</button></div>'; }).join('') + '</div>' +
-    '<button class="btn line mt12" data-a="npforce">Non, créer un nouveau PDV</button>';
+  if (f.dups) return '<h3>Doublon possible</h3><p class="small muted">' + (f.dupMsg ? esc(f.dupMsg) : 'Ce point de vente ressemble à un PDV déjà enregistré. Vérifiez avant de créer :') + '</p>' +
+    '<div class="list mt8">' + f.dups.map(function (p) { return '<div class="it"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + esc(p.code + ' · ' + p.commune + ' · ' + p.why) + '</div></div><button class="chip" data-a="npuse" data-x="' + p.id + '">C’est lui</button></div>'; }).join('') + '</div>' +
+    '<button class="btn line mt12" data-a="npforce">Non, c’est un autre point de vente : le créer</button><p class="xs muted mt8">Le DCM est prévenu et vérifie les ressemblances.</p>';
   var so = f.sellOrg ? org(f.sellOrg) : null; // création depuis le formulaire de vente d'une structure
   var city = f.city || (so ? so.city : (user(S.session.com) || {}).city) || 'Abidjan'; 
   return '<h3>Nouveau point de vente</h3>' + (so ? '<p class="xs muted">Rattaché à ' + esc(so.name) + '. Votre commercial BBL est prévenu et le vérifiera à sa prochaine visite. La vente continue ensuite sur ce PDV.</p>' : '') + '<label class="f" for="np_name">Nom commercial</label><input id="np_name" class="inp" value="' + esc(f.name || '') + '" placeholder="Ex. Maquis Le Baobab">' +
@@ -738,7 +728,7 @@ function newPdvSheet() {
     '<label class="f" for="np_ger">Nom du gérant</label><input id="np_ger" class="inp" maxlength="80" value="' + esc(f.gerant || '') + '"><label class="f" for="np_tel">Téléphone du gérant</label><input id="np_tel" class="inp" inputmode="tel" placeholder="07 00 00 00 00" value="' + esc(f.tel || '') + '">' +
     (so ? '' : '<label class="f" for="np_org">Rattachement</label><select id="np_org" class="inp">' + S.orgs.filter(function (o) { return o.com === S.session.com; }).map(function (o) { return '<option value="' + o.id + '"' + (f.org === o.id ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') + '</select>') +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="np_alc" ' + (f.alc ? 'checked' : '') + '> Licence de vente d’alcool vérifiée</label>' +
-    '<div class="card flat mt12"><div class="row between"><span class="small">Position GPS</span><b class="small" data-gpst>' + (f.gps === undefined ? 'non capturée' : gpsTxt(f.gps)) + '</b></div><button class="btn line sm mt8" style="width:100%" data-a="npgps">📍 Capturer ma position (devant le PDV)</button></div>' +
+    '<div class="card flat mt12"><div class="row between"><span class="small">Position GPS</span><b class="small" data-gpst>' + (f.gps === undefined ? 'non capturée' : gpsTxt(f.gps)) + '</b></div><button class="btn line sm mt8" style="width:100%" data-a="npgps">' + (f.gps && !f.gps.live ? 'Recapturer' : 'Relever ma position (devant le PDV)') + '</button><p class="xs muted mt8">' + (gpsBad(f.gps) ? '<b>Trop imprécise : elle ne sera pas retenue.</b> Sortez à l’air libre, puis recapturez. ' : '') + 'Position gardée à 50 m près ou mieux.' + (f.gps ? ' <button class="xs" style="text-decoration:underline" data-a="npnogps">Je ne suis pas devant le PDV</button>' : '') + '</p></div>' +
     '<button class="btn gold mt16" data-a="npgo">Enregistrer le PDV</button>';
 }
 function keepNp() { var f = UI.np = UI.np || {}; [['name', 'np_name'], ['type', 'np_type'], ['classe', 'np_cls'], ['city', 'np_city'], ['commune', 'np_com'], ['tel', 'np_tel'], ['gerant', 'np_ger'], ['org', 'np_org']].forEach(function (x) { var e = document.getElementById(x[1]); if (e) f[x[0]] = e.value; }); var a = document.getElementById('np_alc'); if (a) f.alc = a.checked; return f; }
@@ -804,9 +794,9 @@ function vOrg() {
   var loc = 'org:' + o.id;
   var sw = '';
   if (MODE === 'local') { var opts = S.orgs.filter(function (x) { return x.type === o.type; }); sw = '<div class="seg mb8" style="font-size:12px">' + opts.map(function (x) { return '<button class="' + (x.id === o.id ? 'on' : '') + '" data-a="actorsw" data-x="' + x.id + '">' + esc(shortName(x.id).split(' ').slice(0, 2).join(' ')) + '<br><span style="font-size:10px;opacity:.75">' + esc(x.city) + '</span></button>'; }).join('') + '</div>'; }
-  var tabs = [['home', I.home, 'Accueil'], ['obj', I.chart, 'Performances'], ['stock', I.box, 'Stock'], ['sell', I.pin, 'Ventes'], ['vis', I.eye, 'Visibilité'], ['vers', I.wallet, 'Versements'], ['comm', I.chart, 'Commissions'], ['team', I.users, 'Équipe']];
+  var tabs = [['home', I.home, 'Accueil'], ['obj', I.chart, 'Performances'], ['stock', I.box, 'Stock'], ['sell', I.pin, 'Ventes'], ['px', I.doc, 'Catalogue de prix'], ['vis', I.eye, 'Visibilité'], ['vers', I.wallet, 'Versements'], ['comm', I.chart, 'Commissions'], ['team', I.users, 'Équipe']];
   if (UI.org === 'net') UI.org = 'team';
-  var body = UI.visit ? cVisit(visitCtx()) : ({ home: oHome, obj: mObj, stock: oStock, sell: oSell, vis: function () { return visModule(); }, vers: oVers, comm: oComm,
+  var body = UI.visit ? cVisit(visitCtx()) : ({ home: oHome, px: mPrix, obj: mObj, stock: oStock, sell: oSell, vis: function () { return visModule(); }, vers: oVers, comm: oComm,
     team: function (a, b) { return oTeam(a, b) + hoursPanel(null, 'Horaires d’activité — ma structure et mes commerciaux') + '<div class="sec-t">Rapports reçus</div>' + reportsPanel(); } }[UI.org] || oHome)(o, loc);
   if (UI.visit) return brandHdr(esc(shortName(o.id)) + ' · visite terrain', bell(loc)) + '<main>' + body + '</main>';
   var nav = '<nav class="nav">' + tabs.map(function (x) { return '<button class="' + (UI.org === x[0] ? 'on' : '') + '" data-a="tab" data-x="org:' + x[0] + '">' + x[1] + x[2] + '</button>'; }).join('') + '</nav>';
@@ -889,8 +879,8 @@ function vCdi() {
   var loc = 'org:' + o.id;
   var sw = MODE === 'local' ? '<div class="seg mb8" style="font-size:12px">' + S.users.filter(function (x) { return x.role === 'CDI'; }).map(function (x) { return '<button class="' + (x.id === u.id ? 'on' : '') + '" data-a="cdisw" data-x="' + x.id + '">' + esc(x.name.split(' ')[0]) + '<br><span style="font-size:10px;opacity:.75">' + esc(shortName(x.org).split(' ')[0]) + '</span></button>'; }).join('') + '</div>' : '';
   if (UI.visit) return brandHdr(esc(u.name) + ' · visite terrain', bell(u.id)) + '<main>' + cVisit(visitCtx()) + '</main>';
-  var body = UI.cdi === 'home' ? pilotage({ top: '<div class="grid2 mb8"><button class="btn gold" data-a="tab" data-x="cdi:sell">Enregistrer une vente</button><button class="btn line" data-a="startvisit">Démarrer une visite</button></div>', vue: homeVisits((function (L) { var M = L.filter(function (p) { return cdiOf(p) === u.id; }); return M.length ? M : L; })(S.pdvs.filter(function (p) { return p.org === o.id; }))) }) : UI.cdi === 'obj' ? mObj() : UI.cdi === 'stock' ? oStock(o, loc) : UI.cdi === 'res' ? cdiRes(u, o) + hoursPanel(null, 'Mes horaires d’activité') : UI.cdi === 'visit' ? '<button class="btn gold mb8" data-a="startvisit">' + ic('cam', 18) + ' Démarrer une visite</button>' + visModule() : oSell(o, loc);
-  var nav = '<nav class="nav">' + [['home', I.home, 'Accueil'], ['sell', I.pin, 'Ventes'], ['obj', I.chart, 'Performances'], ['visit', I.eye, 'Visites'], ['stock', I.box, 'Stock'], ['res', I.chart, 'Résultats']].map(function (x) { return '<button class="' + (UI.cdi === x[0] ? 'on' : '') + '" data-a="tab" data-x="cdi:' + x[0] + '">' + x[1] + x[2] + '</button>'; }).join('') + '</nav>';
+  var body = UI.cdi === 'home' ? pilotage({ top: '<div class="grid2 mb8"><button class="btn gold" data-a="tab" data-x="cdi:sell">Enregistrer une vente</button><button class="btn line" data-a="startvisit">Démarrer une visite</button></div>', vue: homeVisits((function (L) { var M = L.filter(function (p) { return cdiOf(p) === u.id; }); return M.length ? M : L; })(S.pdvs.filter(function (p) { return p.org === o.id; }))) }) : UI.cdi === 'px' ? mPrix() : UI.cdi === 'obj' ? mObj() : UI.cdi === 'stock' ? oStock(o, loc) : UI.cdi === 'res' ? cdiRes(u, o) + hoursPanel(null, 'Mes horaires d’activité') : UI.cdi === 'visit' ? '<button class="btn gold mb8" data-a="startvisit">' + ic('cam', 18) + ' Démarrer une visite</button>' + visModule() : oSell(o, loc);
+  var nav = '<nav class="nav">' + [['home', I.home, 'Accueil'], ['sell', I.pin, 'Ventes'], ['px', I.doc, 'Catalogue de prix'], ['obj', I.chart, 'Performances'], ['visit', I.eye, 'Visites'], ['stock', I.box, 'Stock'], ['res', I.chart, 'Résultats']].map(function (x) { return '<button class="' + (UI.cdi === x[0] ? 'on' : '') + '" data-a="tab" data-x="cdi:' + x[0] + '">' + x[1] + x[2] + '</button>'; }).join('') + '</nav>';
   return brandHdr(esc(u.name) + ' · Commercial interne · ' + esc(shortName(o.id)), bell(u.id)) + '<main>' + sw + body + '</main>' + nav;
 }
 function cdiRes(u, o) {
@@ -1025,7 +1015,7 @@ var A = {
   notifs: function (x) { var L = S.notifs.filter(function (n) { return n.to === x; });
     sheet('<h3>Notifications</h3><div class="list">' + (L.slice(0, 60).map(function (n) { return '<div class="it"><div style="flex:1"><div class="t">' + (n.read ? '' : '● ') + esc(n.title) + '</div><div class="small muted">' + esc(n.body) + '</div><div class="xs muted">' + dt(n.ts) + '</div></div></div>'; }).join('') || '<div class="empty">Aucune notification</div>') + '</div>');
     if (L.some(function (n) { return !n.read; })) return run('notifRead', { to: x }, { close: false }); },
-  layer: function (x) { UI.mapLayer = x; }, mapcity: function (x) { UI.mapCity = x || null; },
+  layer: function (x) { UI.mapLayer = x; },
   pdv: function (x) { sheet(pdvSheet(x)); }, pdvcontact: function (x) { sheet(contactSheet(x)); }, pdvcontactgo: function (x) { return run('pdvContact', { id: x, gerant: val('pc_g'), tel: val('pc_t') }); }, pdvtype: function (x) { sheet(typeSheet(x)); }, pdvtypego: function (x) { var t = val('pt_t'); if (!t) return toast('Choisissez le type de point de vente'); return run('pdvType', { id: x, type: t }); },
   stockdetail: function (x) { sheet(function () { return stockSheet(x); }); },
   qdgo: function (x) { var p = x.split('|'); return run('quarDispose', { loc: p[0], sku: val('qd_s'), packs: val('qd_q'), mode: p[1] }, { close: false }); },
@@ -1129,22 +1119,17 @@ var A = {
       vis: { has: vv.has, state: vv.has === 'oui' ? vv.state : null, deployed: vv.deployed, items: vv.deployed === 'oui' ? items : [], needs: vv.needs },
       depPhoto: vv.deployed === 'oui' && !!V.depPhoto, depPhotoHash: V.depHash, depPhotoData: vv.deployed === 'oui' ? photoPayload(V.depPhoto) : undefined });
     if (r) UI.visit = null; },
-  newpdv: function () { UI.np = null; sheet(newPdvSheet); },
-  npgps: async function () { var f = keepNp(); f.gps = null; sheet(newPdvSheet); var g = await getGPS(function (b) { f.gps = Object.assign({ live: true }, b); gpsShow(f); }); if (UI.np !== f) return; f.gps = g; gpsShow(f); if (g.err) toast(g.err); },
+  newpdv: function () { UI.np = null; sheet(newPdvSheet); if (npAuto()) A.npgps(); },
+  npgps: async function () { var f = keepNp(); f.gps = null; sheet(newPdvSheet); var g = await getGPS(function (b) { f.gps = Object.assign({ live: true }, b); gpsShow(f); }); if (UI.np !== f) return; keepNp(); f.gps = g; if (UI.sheet === newPdvSheet && !f.dups) renderSheet(); if (g.err) toast(g.err); }, npnogps: function () { var f = keepNp(); UI.np = Object.assign({}, f, { gps: undefined }); sheet(newPdvSheet); },
   npgo: function (force) { var f = force === true ? UI.np : keepNp(); if (!f.name) return toast('Nom obligatoire'); if (!f.commune) return toast('Commune / quartier obligatoire'); if (!f.type) return toast('Choisissez le type de point de vente');
-    if (force !== true) { var STOP = ['boutique', 'maquis', 'kiosque', 'supérette', 'station', 'grossiste', 'chez', 'bar', 'cave', 'gare', 'routière', 'buvette', 'restaurant', 'hôtel', 'boulangerie', 'supermarché'];
-      var words = f.name.toLowerCase().split(/\s+/).filter(function (w) { return w.length > 3 && STOP.indexOf(w) < 0; }); var g = f.gps && !f.gps.err ? f.gps : null;
-      var d = S.pdvs.map(function (p) { var dist = g && p.lat != null ? haversine(g.lat, g.lng, p.lat, p.lng) : null; return { p: p, d: dist }; })
-        .filter(function (x) { var near = x.d != null ? x.d < 150 : (x.p.commune || '').toLowerCase() === f.commune.toLowerCase(); return near && words.some(function (w) { return x.p.name.toLowerCase().indexOf(w) >= 0; }); });
-      if (d.length) { f.dups = d.slice(0, 3).map(function (x) { return { id: x.p.id, name: x.p.name, code: x.p.code, commune: x.p.commune, d: x.d }; }); UI.np = f; sheet(newPdvSheet); return; } }
-    var g2 = f.gps && !f.gps.err ? f.gps : {}; var payload = { name: f.name, type: f.type, classe: f.classe, city: f.city, commune: f.commune, tel: f.tel, gerant: f.gerant, org: f.org, alc: !!f.alc, lat: g2.lat, lng: g2.lng, acc: g2.acc };
-    if (f.sellOrg) { payload.org = f.sellOrg; payload.confirmNew = force === true; }
-    return run('pdvCreate', payload).then(function (r) { if (!r) return; if (f.sellOrg && r.id) { UI.sell = { pdv: r.id, lines: {}, price: {} }; UI.sellq = ''; } UI.np = null; }); },
-  npforce: function () { UI.np.dups = null; return A.npgo(true); },
+    if (force !== true) { var g = f.gps && !f.gps.err && f.gps.acc <= 100 ? f.gps : {}, c = cityName(f.city), M = pdvMatch({ name: f.name, tel: f.tel, gerant: f.gerant, lat: g.lat, lng: g.lng, zone: c + '|' + f.commune }).filter(function (x) { return x.level !== 'proche'; });
+      if (M.length) { f.dups = M.slice(0, 3).map(function (x) { return { id: x.id, name: x.name, code: x.code, commune: x.commune, why: x.reasons.join(', ') }; }); f.dupMsg = ''; UI.np = f; sheet(newPdvSheet); return; } }
+    return npSave(f, force === true); },
+  npforce: function () { var f = UI.np; f.dups = null; return A.npgo(true); },
   npuse: function (x) { var f = UI.np || {}; UI.np = null; closeSheet();
     if (f.sellOrg && pdv(x) && pdv(x).org === f.sellOrg) { UI.sell = { pdv: x, lines: {}, price: {} }; UI.sellq = ''; toast('PDV existant choisi pour la vente : pas de doublon créé'); }
     else toast('PDV existant conservé : pas de doublon créé'); },
-  sellnewpdv: function () { var q = document.getElementById('sellq'); UI.np = { name: (UI.sellq || (q ? q.value : '')).trim(), sellOrg: UI.sellOrg }; sheet(newPdvSheet); },
+  sellnewpdv: function () { var q = document.getElementById('sellq'); UI.np = { name: (UI.sellq || (q ? q.value : '')).trim(), sellOrg: UI.sellOrg }; sheet(newPdvSheet); if (npAuto()) A.npgps(); },
   sellpdvpick: function (x) { UI.sell = { pdv: x, lines: {}, price: {} }; UI.sellq = ''; },
   sellpdvclear: function () { UI.sell = { pdv: null, lines: {}, price: {} }; UI.sellq = ''; setTimeout(function () { var q = document.getElementById('sellq'); if (q) q.focus(); }, 0); },
   sqty: stepQty,
@@ -1188,6 +1173,7 @@ document.addEventListener('change', function (e) {
   var el = e.target, k = el.dataset && el.dataset.ch; if (!k) return;
   if (k === 'vpay' && UI.visit) UI.visit.pay = el.value; if (k === 'spay' && UI.sell) UI.sell.pay = el.value;
   if (k === 'vdepphoto' && el.files[0]) { readPhoto(takeFile(el), 'Support installé · ' + pdv(UI.visit.pdv).name, function (d, h) { UI.visit.depPhoto = d; UI.visit.depHash = h; render(); }); return; }
+  if (k === 'mf') mfSet(el.dataset.x, el.value);
   if (k === 'vmf') { UI.vmf = UI.vmf || {}; UI.vmf[el.dataset.x] = el.value; }
   if (k === 'gf') { UI.gf = UI.gf || {}; UI.gf[el.dataset.x] = el.value; }
   if (k === 'accedrole') { UI.accEdit.role = el.value; renderSheet(); return; }
@@ -1224,7 +1210,7 @@ document.addEventListener('input', function (e) { var k = e.target.dataset && e.
   if (offlineBoot) { // ouverture sans réseau : dernière copie des données de CET utilisateur, opérations terrain mises en file d'attente
     document.body.classList.add('srv'); ME = offlineBoot; SV.online = false; await loadOutbox(); var c = JSON.parse(localStorage.getItem('bbl_cache_' + ME.login));
     bindState(c.state); SV.v = c.v; SV.idx = c.idx || null; SV.scope = c.scope || ''; SV.lim = c.lim || {}; S.role = ME.role; S.session = { com: ME.role === 'commercial' ? ME.ref : null, org: ME.role === 'distributeur' ? ME.ref : null, partner: ME.role === 'partenaire' ? ME.ref : null, pdv: ME.role === 'pdv' ? ME.ref : null, cdi: ME.role === 'cdi' ? ME.ref : null };
-    render(); toast('Hors connexion : données du ' + dt(c.ts) + '. Les visites seront envoyées au retour du réseau.');
+    addTmpPdvs(); render(); toast('Hors connexion : données du ' + dt(c.ts) + '. Les visites seront envoyées au retour du réseau.');
     var retry = setInterval(async function () { try { var me = await api('me'); if (me && me.user) { clearInterval(retry); ME = me.user; await afterLogin(); } else if (me) { clearInterval(retry); ME = null; renderLogin(); } } catch (e) { } }, CONFIG.retrySeconds * 1000);
     return;
   }

@@ -72,6 +72,6 @@ function teamList(L) {
   return '<div class="sec-t">Équipes aujourd’hui · dernière position (' + R.length + ')</div><div class="card list">' + (R.map(function (v) { return '<div class="it" data-a="pdv" data-x="' + esc(v.pdv) + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(actorKeyName(v.by)) + '</div><div class="xs muted">' + esc((pdv(v.pdv) || {}).name || v.pdv) + ' · relevé le ' + dt(visAt(v)) + (v.gps.acc ? ' · ±' + v.gps.acc + ' m' : '') + '</div></div><span class="chip ' + (visLive(v) ? 'ok' : 'n') + '" style="flex-shrink:0;white-space:nowrap">' + (visLive(v) ? 'en visite' : v.open ? 'non terminée' : 'visite finie') + '</span></div>'; }).join('') || '<div class="small muted">Aucune position reçue aujourd’hui.</div>') + '</div>';
 }
 
-/* ---------- mise à jour automatique : toutes les 5 secondes quand une carte est affichée, sinon au rythme habituel ---------- */
-function mapShown() { return !document.hidden && !!document.querySelector('#view .osm'); }
+/* ---------- mise à jour automatique : toutes les 5 secondes quand une carte, une vente en cours ou un catalogue de prix est affiché, sinon au rythme habituel ---------- */
+function mapShown() { return !document.hidden && !!document.querySelector('#view .osm, #view [data-live]'); }
 function syncTick() { var every = (mapShown() ? CONFIG.mapSyncSeconds : CONFIG.syncSeconds) * 1000; if (SV.pulling || Date.now() - (SV.lastPull || 0) < every - 300) return; return pull(); }
