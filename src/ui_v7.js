@@ -251,10 +251,10 @@ function entryPanel() { var W = entriesOf('en attente'), H = entriesOf().filter(
     '<div class="sec-t">En attente de validation</div>' + (W.map(function (m) { return '<div class="card" style="border:2px solid #E07B00">' + moveRow(m) + '<div class="xs muted">Document : ' + esc(m.docRef || '—') + (m.note ? ' · ' + esc(m.note) : '') + '</div><button class="btn gold mt8" data-a="mvsheet" data-x="' + m.id + '">Vérifier, puis valider ou rejeter</button></div>'; }).join('') || '<div class="card small muted">Aucune entrée en attente</div>') +
     '<div class="sec-t">Entrées déjà traitées</div><div class="card list">' + (H.map(function (m) { return moveRow(m); }).join('') || '<div class="small muted">Aucune</div>') + '</div>'; }
 function vNational() {
-  var r = ROLE(); var tabs = r === 'rcom' ? [['vis', 'Visibilité'], ['rpt', 'Rapports IA']] : r === 'dg' ? [['dash', 'Tableau de bord'], ['val', 'Entrées à valider' + entryBadge()], ['ventes', 'Ventes'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['stock', 'Stocks'], ['map', 'Carte'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports reçus']]
-    : [['dash', 'Tableau de bord'], ['ventes', 'Ventes'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['rpt', 'Rapports reçus']];
+  var r = ROLE(); var tabs = r === 'rcom' ? [['vis', 'Visibilité'], ['rpt', 'Rapports IA']] : r === 'dg' ? [['dash', 'Tableau de bord'], ['val', 'Entrées à valider' + entryBadge()], ['ventes', 'Ventes'], ['bi', 'WoW / MoM'], ['fin', 'Encaissements'], ['px', 'Catalogues de prix'], ['stock', 'Stocks'], ['map', 'Carte'], ['vis', 'Visibilité'], ['hours', 'Horaires'], ['rpt', 'Rapports reçus']]
+    : [['dash', 'Tableau de bord'], ['ventes', 'Ventes'], ['fin', 'Encaissements'], ['comm', 'Commissions'], ['px', 'Catalogues de prix'], ['stock', 'Stocks'], ['vis', 'Visibilité'], ['rpt', 'Rapports reçus']];
   if (!tabs.some(function (t) { return t[0] === UI.nat; })) UI.nat = tabs[0][0];
-  var V = { val: entryPanel, ventes: ventesAll, vis: visModule, rpt: reportsPanel, hours: function () { return hoursPanel(); }, dash: mDash, bi: mBI, fin: mFin, comm: mComm, stock: mStock, map: mMap }[UI.nat];
+  var V = { val: entryPanel, ventes: ventesAll, vis: visModule, rpt: reportsPanel, hours: function () { return hoursPanel(); }, dash: mDash, bi: mBI, fin: mFin, comm: mComm, px: mPrix, stock: mStock, map: mMap }[UI.nat];
   var sub = { dg: 'Directeur Général · vue nationale 360° (validations métier selon circuits)', daf: 'DAF · consultation nationale finance, stocks et visibilité', rcom: 'Directrice Communication · visibilité commerciale nationale' }[r];
   return brandHdr(sub, bell(r)) + '<main>' + '<div class="tabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="' + (UI.nat === t[0] ? 'on' : '') + '" data-a="tab" data-x="nat:' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
     (r !== 'rcom' && UI.nat !== 'val' && UI.nat !== 'ventes' && UI.nat !== 'vis' && UI.nat !== 'rpt' && UI.nat !== 'hours' ? '<div class="note mb8">Consultation : les actions de validation et de modification restent réservées aux profils habilités ; le serveur refuse toute opération non autorisée.</div>' : '') + V() + '</main>';
@@ -274,7 +274,7 @@ function exportLinks(c) {
     : c.pf ? '<a class="btn line" href="' + API + 'export/portefeuille-' + esc(c.pf.id) + '.csv" download>Export de mon portefeuille (Excel / CSV)</a>' : '');
 }
 function vGest() {
-  var c = gestCtx(); var tabs = [['dash', 'Tableau de bord'], ['actors', 'Acteurs'], ['sales', 'Ventes & livraisons'], ['stock', 'Stocks'], ['fin', 'Finances'], ['hours', 'Horaires'], ['rpt', 'Rapports']];
+  var c = gestCtx(); var tabs = [['dash', 'Tableau de bord'], ['actors', 'Acteurs'], ['sales', 'Ventes & livraisons'], ['stock', 'Stocks'], ['fin', 'Finances'], ['px', 'Catalogues de prix'], ['hours', 'Horaires'], ['rpt', 'Rapports']];
   if (!tabs.some(function (t) { return t[0] === UI.gst; })) UI.gst = 'dash';
   var sub = c.senior ? 'Gestionnaire Senior · stock du Dépôt BBL' : 'Gestionnaire · portefeuille ' + (c.pf ? c.pf.name : 'non attribué');
   var ml = actorLoc(c.a), todoN = S.moves.filter(function (m) { return (m.from === ml && m.status === 'en attente' && m.type !== T_ADJ) || (m.to === ml && (handWait(m) || m.status === 'en transit')); }).length;
@@ -282,7 +282,7 @@ function vGest() {
   var recN = S.recouv.filter(recMine).length; if (recN) tabs = tabs.map(function (t) { return t[0] === 'fin' ? ['fin', 'Finances <span class="chip or" style="padding:0 6px">' + recN + '</span>'] : t; });
   var body;
   if (!c.senior && !c.pf) body = '<div class="card"><b>Aucun portefeuille ne vous est attribué.</b><p class="small muted mt8">Le DCM doit vous rattacher à un portefeuille. Aucune donnée n’est affichée en attendant.</p></div>';
-  else body = ({ dash: gDash, actors: gActors, sales: gSales, stock: gStock, fin: gFin, hours: function () { return hoursPanel(); }, rpt: function () { return reportsPanel(); } }[UI.gst])(c);
+  else body = ({ dash: gDash, actors: gActors, sales: gSales, stock: gStock, px: mPrix, fin: gFin, hours: function () { return hoursPanel(); }, rpt: function () { return reportsPanel(); } }[UI.gst])(c);
   return brandHdr(sub, bell(notifKeysOf(c.a)[0])) + '<main><div class="tabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="' + (UI.gst === t[0] ? 'on' : '') + '" data-a="tab" data-x="gst:' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
     '<div class="note mb8">' + (c.senior ? 'Vous tenez le stock du Dépôt BBL : vous enregistrez les entrées (validées par le DG ou le DCM) et vous approvisionnez les gestionnaires. Le reste (finances, contrats, structures) est en consultation.'
       : 'Vous gérez votre stock : vous le recevez du Dépôt BBL et vous approvisionnez les commerciaux, distributeurs et partenaires de votre portefeuille. Vous confirmez aussi les fonds recouvrés auprès des PDV qui vous sont remis (onglet Finances). Le reste (versements, contrats, validations du DCM) est en consultation.') + '</div>' + body + '</main>';
