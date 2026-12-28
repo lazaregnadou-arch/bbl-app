@@ -11,7 +11,7 @@ const { loadConfig } = require('../config.js');
 const SRC = path.join(__dirname, '..', 'src');
 
 /* ---------- configuration ---------- */
-const VARS = ['FRONTEND_ENV_FILE', 'BBL_APP_TITLE', 'BBL_API_URL', 'BBL_SYNC_SECONDS', 'BBL_RETRY_SECONDS', 'BBL_GPS_TIMEOUT_SECONDS', 'BBL_PAGE_SIZE'];
+const VARS = ['FRONTEND_ENV_FILE', 'BBL_APP_TITLE', 'BBL_API_URL', 'BBL_SYNC_SECONDS', 'BBL_MAP_SYNC_SECONDS', 'BBL_RETRY_SECONDS', 'BBL_GPS_TIMEOUT_SECONDS', 'BBL_PAGE_SIZE'];
 function withEnv(env, fileText, fn) {
   const saved = {}; VARS.forEach(k => { saved[k] = process.env[k]; delete process.env[k]; });
   let dir = null;
@@ -25,7 +25,7 @@ function withEnv(env, fileText, fn) {
 test('config : sans fichier, valeurs par défaut', () => {
   const { config, file } = withEnv({}, null, loadConfig);
   assert.equal(file, null);
-  assert.deepEqual(config, { appTitle: 'BBL Energy — Application commerciale', apiUrl: 'api/', syncSeconds: 20, retrySeconds: 15, gpsTimeoutSeconds: 20, pageSize: 10 });
+  assert.deepEqual(config, { appTitle: 'BBL Energy — Application commerciale', apiUrl: 'api/', syncSeconds: 20, mapSyncSeconds: 5, retrySeconds: 15, gpsTimeoutSeconds: 20, pageSize: 10 });
 });
 
 test('config : le fichier est lu, la variable d’environnement l’emporte', () => {

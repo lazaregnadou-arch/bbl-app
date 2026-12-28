@@ -15,6 +15,7 @@ const SETTINGS = {
   // API sur le même site (api/) ou hébergée à part (https://api.mondomaine.ci/api/, dépôt bbl-energy-backend avec FRONTEND_ORIGIN)
   BBL_API_URL: { key: 'apiUrl', def: 'api/', check: v => /^\/?([A-Za-z0-9_-]+\/)*api\/$/.test(v) || /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?\/([A-Za-z0-9_-]+\/)*api\/$/.test(v), hint: 'chemin terminé par « api/ » : api/ (même site) ou adresse complète de l’API hébergée à part, ex. https://api.mondomaine.ci/api/' },
   BBL_SYNC_SECONDS: { key: 'syncSeconds', def: 20, int: [5, 600], hint: 'entier de 5 à 600' },
+  BBL_MAP_SYNC_SECONDS: { key: 'mapSyncSeconds', def: 5, int: [3, 600], hint: 'entier de 3 à 600 (écrans avec une carte)' },
   BBL_RETRY_SECONDS: { key: 'retrySeconds', def: 15, int: [5, 600], hint: 'entier de 5 à 600' },
   BBL_GPS_TIMEOUT_SECONDS: { key: 'gpsTimeoutSeconds', def: 20, int: [5, 120], hint: 'entier de 5 à 120' },
   BBL_PAGE_SIZE: { key: 'pageSize', def: 10, int: [5, 100], hint: 'entier de 5 à 100' },
