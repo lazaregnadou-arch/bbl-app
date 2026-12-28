@@ -6,7 +6,7 @@ function load(role, ref) {
   const nop = () => { }, maps = [], ctx = { maps, UI: {}, A: {}, SV: { v: 1, outbox: [] }, ME: null, MODE: 'local', API: 'api/', CONFIG: { mapSyncSeconds: 5 }, sheet: h => { ctx.last = typeof h === 'function' ? h() : h; }, ic: () => '', pfName: x => x, document: { addEventListener: nop, documentElement: { clientWidth: 390 }, body: { clientWidth: 390 } }, window: { scrollTo: nop }, console, bars: () => '', osmMap: o => { maps.push(o); return '[carte]'; }, ciMap: o => { maps.push(o); return '[carte]'; }, ROLE: () => role, act7: () => ({ role, ref }) };
   vm.createContext(ctx); vm.runInContext(rd('../shared/engine.js') + '\n' + rd('carte.js').slice(rd('carte.js').indexOf('function pdvLatLng'), rd('carte.js').indexOf('function osmMap')), ctx); vm.runInContext('bindState(seed()); S.session = {};', ctx);
   if (!ctx.esc) ctx.esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  for (const f of ['xlsx.js', 'objectifs.js', 'reseau.js', 'gps.js', 'pilotage.js', 'territoire.js', 'couverture.js', 'suivi.js']) vm.runInContext("'use strict';" + rd(f), ctx, { filename: f }); return ctx;
+  for (const f of ['xlsx.js', 'objectifs.js', 'reseau.js', 'gps.js', 'pilotage.js', 'territoire.js', 'couverture.js', 'suivi.js', 'insights.js']) vm.runInContext("'use strict';" + rd(f), ctx, { filename: f }); return ctx;
 }
 test('chaque vue de la carte s’affiche, avec et sans filtre, sans valeur invalide', () => {
   const c = load('manager', 'mgr1'), p = c.S.pdvs[0];

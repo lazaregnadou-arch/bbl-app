@@ -8,9 +8,9 @@ function load(role, ref, st) { // st : état commun à plusieurs profils
   vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(SRC, '../shared/engine.js'), 'utf8'), ctx); // comme dans le navigateur (mode strict compris) : tout le moteur est visible
   ctx.st = st; vm.runInContext('bindState(st || seed())', ctx); if (role !== 'manager') { ctx.who = { role, ref }; vm.runInContext('bindState(viewFor(S, who))', ctx); }
   if (!ctx.esc) ctx.esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  for (const f of ['xlsx.js', 'objectifs.js', 'reseau.js', 'gps.js', 'pilotage.js', 'territoire.js', 'couverture.js', 'suivi.js']) vm.runInContext("'use strict';" + rd(f), ctx, { filename: f }); return ctx;
+  for (const f of ['xlsx.js', 'objectifs.js', 'reseau.js', 'gps.js', 'pilotage.js', 'territoire.js', 'couverture.js', 'suivi.js', 'insights.js']) vm.runInContext("'use strict';" + rd(f), ctx, { filename: f }); return ctx;
 }
-const PROFILS = [['manager', 'mgr1', 'vue,com,ter,cov,sui,dis,sto,fin'], ['commercial', 'com1', 'vue,com,ter,cov,sui,dis,sto'], ['distributeur', 'd1', 'vue,com,ter,cov,sui,dis,sto,fin'], ['partenaire', 'p1', 'vue,com,ter,cov,sui,dis,sto,fin'], ['cdi', 'ci1', 'vue,com,ter,cov,sui,sto'], ['daf', 'daf1', 'vue,com,sui,dis,sto,fin'], ['gsenior', 'gs1', 'sto,mvt,det,vue,com,sui,dis,fin'], ['gest', 'g1', 'sto,mvt,det,sui']];
+const PROFILS = [['manager', 'mgr1', 'vue,ins,com,ter,cov,sui,dis,sto,fin'], ['commercial', 'com1', 'vue,ins,com,ter,cov,sui,dis,sto'], ['distributeur', 'd1', 'vue,ins,com,ter,cov,sui,dis,sto,fin'], ['partenaire', 'p1', 'vue,ins,com,ter,cov,sui,dis,sto,fin'], ['cdi', 'ci1', 'vue,ins,com,ter,cov,sui,sto'], ['daf', 'daf1', 'vue,ins,com,sui,dis,sto,fin'], ['gsenior', 'gs1', 'sto,mvt,det,vue,ins,com,sui,dis,fin'], ['gest', 'g1', 'sto,mvt,det,sui,ins']];
 for (const [role, ref, tabs] of PROFILS) test('tableau de bord ' + role + ' : rubriques, tableaux complets, aucune valeur invalide', () => {
   const c = load(role, ref), L = c.piExpList().L; assert.equal(L.map(t => t.k).join(), tabs);
   for (const t of L) for (const b of t.b) { if (b.rows) b.rows.forEach(r => assert.equal(r.length, b.head.length, b.t)); if (b.acts) assert.equal(b.acts.length, b.rows.length, b.t); assert.doesNotMatch(c.piHtml(b), /undefined|NaN|\[object|Infinity/, b.t); }
@@ -49,5 +49,5 @@ test('suivi des PDV : mêmes alertes et mêmes chiffres pour l’acteur et pour 
   const read = (role, ref, act) => { const c = load(role, ref, JSON.parse(JSON.stringify(S))); Object.assign(c.piU(), { act }); const B = c.piSui(c.piCtx()); return JSON.stringify([B[0].k.map(k => c.cTxt(k.v)), B.find(b => /^Traitement/.test(b.t)).k.map(k => c.cTxt(k.v)), B[1].rows.map(r => r.slice(0, 6).map(c.cTxt))]); };
   for (const [r, id] of [['distributeur', 'd1'], ['partenaire', 'p1'], ['commercial', 'com1'], ['cdi', 'ci1']]) assert.equal(read(r, id, ''), read('manager', 'mgr1', id), r);
   const B = m.piSui(m.piCtx()), n = B[0].k[0].v; assert.ok(n > 0); assert.equal(B[1].rows.length, n); m.A.piset('slv:3'); assert.ok(m.piSui(m.piCtx())[1].rows.every(r => r[1].v === 3)); m.piSui(m.piCtx()).forEach(b => assert.doesNotMatch(m.piHtml(b), /undefined|NaN|Infinity/, b.t));
-  assert.equal(B[1].rows.map(r => r.map(m.cXls))[0][1], 'Priorité absolue'); for (const r of S.suivi.slice(0, 15)) assert.doesNotMatch(m.suiviCard(r.pdv), /undefined|NaN/); assert.match(m.suiviCard(done[0].pdv), /Alertes passées/);
+  assert.equal(B[1].rows.map(r => r.map(m.cXls))[0][1], 'Critique'); for (const r of S.suivi.slice(0, 15)) assert.doesNotMatch(m.suiviCard(r.pdv), /undefined|NaN/); assert.match(m.suiviCard(done[0].pdv), /Alertes passées/);
 });

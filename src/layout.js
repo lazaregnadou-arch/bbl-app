@@ -95,7 +95,7 @@ function paginate(root) {
     });
     groups.push({ el: t, rows: rows, key: pageKey(root, 't', i, t), after: t.parentElement && t.parentElement.style.overflowX === 'auto' && t.parentElement.children.length === 1 ? t.parentElement : t });
   });
-  Array.prototype.forEach.call(root.querySelectorAll('.list'), function (l, i) {
+  Array.prototype.forEach.call(root.querySelectorAll('.list:not([data-all])'), function (l, i) {
     groups.push({ el: l, rows: Array.prototype.filter.call(l.children, function (c) { return c.classList.contains('it'); }).map(function (c) { return [c]; }), key: pageKey(root, 'l', i, l), after: l });
   });
   groups.forEach(function (g) {
