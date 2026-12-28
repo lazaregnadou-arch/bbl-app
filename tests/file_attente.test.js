@@ -13,7 +13,7 @@ function load() {
   const localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => { store.set(k, String(v)); }, removeItem: k => { store.delete(k); }, key: i => [...store.keys()][i], get length() { return store.size; } };
   const nop = () => { }; let n = 0;
   const ctx = { window: { addEventListener: nop }, document: { addEventListener: nop, querySelector: () => null, querySelectorAll: () => [], body: { classList: { toggle: nop } } }, localStorage, indexedDB: { open() { throw new Error('absent'); } },
-    CONFIG: { apiUrl: 'api/' }, console, setTimeout, S: { notifs: [] }, UI: {}, toast: nop, render: nop, renderTop: nop, closeSheet: nop, renderLogin: nop, bindState: nop, ref: p => p + (++n), notifKeysOf: () => [], unread: () => 0 };
+    CONFIG: { apiUrl: 'api/' }, console, setTimeout, S: { notifs: [] }, UI: {}, toast: nop, render: nop, renderTop: nop, addTmpPdvs: nop, dropTmpPdvs: nop, closeSheet: nop, renderLogin: nop, bindState: nop, ref: p => p + (++n), notifKeysOf: () => [], unread: () => 0 };
   vm.createContext(ctx); vm.runInContext(src, ctx); ctx.MODE = 'server'; ctx.ME = { login: 'koffi', role: 'commercial', ref: 'com1' };
   ctx.sent = []; ctx.reply = () => { throw new TypeError('Failed to fetch'); };
   ctx.fetch = async (url, o) => { const r = ctx.reply(url, o); if (o && o.body) ctx.sent.push(JSON.parse(o.body)); return { status: r[0], ok: r[0] < 300, json: async () => JSON.parse(r[1]) }; };

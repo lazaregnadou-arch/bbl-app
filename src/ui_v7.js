@@ -380,7 +380,7 @@ var gestsOfPf = function (pf) { return pf ? S.users.filter(function (u) { return
 function optList(list, cur, empty) { return (empty ? '<option value="">' + empty + '</option>' : '') + list.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (String(cur) === String(x[0]) ? ' selected' : '') + (x[2] ? ' disabled' : '') + '>' + esc(x[1]) + '</option>'; }).join(''); }
 var cityList = function () { return Object.keys(CITIES).map(function (c) { return [c, c]; }); };
 /* ville saisie au clavier, avec suggestions (villes connues + villes déjà saisies) ; toute ville est acceptée */
-function citySuggest() { var seen = {}; Object.keys(CITIES).concat((S.pdvs || []).map(function (p) { return p.city; }), (S.orgs || []).map(function (o) { return o.city; }), (S.users || []).map(function (u) { return u.city; })).forEach(function (c) { if (c && !seen[String(c).toLowerCase()]) seen[String(c).toLowerCase()] = c; }); return Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return a.localeCompare(b, 'fr'); }); }
+function citySuggest() { var seen = {}; Object.keys(CITY_GPS).concat((S.pdvs || []).map(function (p) { return p.city; }), (S.orgs || []).map(function (o) { return o.city; }), (S.users || []).map(function (u) { return u.city; })).forEach(function (c) { if (c && !seen[String(c).toLowerCase()]) seen[String(c).toLowerCase()] = c; }); return Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return a.localeCompare(b, 'fr'); }); }
 function cityField(id, label, cur, ch) { return '<div><label class="f" for="' + id + '">' + label + '</label><input id="' + id + '" class="inp" list="' + id + '_dl" autocomplete="off" autocapitalize="words" placeholder="Saisissez la ville" value="' + esc(cur || '') + '"' + (ch ? ' data-ch="' + ch + '"' : '') + '><datalist id="' + id + '_dl">' + citySuggest().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>'; }
 var comList = function () { return COMS().map(function (u) { return [u.id, u.name + (u.city ? ' · ' + u.city : '') + (u.zone ? ' · ' + u.zone : '')]; }); };
 var gestList = function () { return S.users.filter(function (u) { return u.role === 'GEST' && u.status !== 'inactif'; }).map(function (u) { var n = pfName(u.pf); return [u.id, u.name + ' · ' + (n ? 'portefeuille ' + n : 'sans portefeuille (à attribuer d’abord)'), !n]; }); };
@@ -485,6 +485,7 @@ function visitIdent(V) {
     cityField('vi_ci', 'Ville', city) + field('vi_co', 'Commune / quartier', I.commune, ' list="vi_coms"') + '</div><datalist id="vi_coms">' + (city === 'Abidjan' ? COMMUNES : [city]).map(function (c) { return '<option value="' + c + '">'; }).join('') + '</datalist>' +
     selField('vi_o', 'Livré par (distributeur ou partenaire)', mine.map(function (o) { return [o.id, o.type === 'BBL' ? 'BBL Energy (livraison directe)' : o.name]; }), I.org || mine[0].id) +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="vi_alc" ' + (I.alc ? 'checked' : '') + '> Licence de vente d’alcool vérifiée</label>' +
+    (V.dupMsg && !V.forceNew ? '<div class="note mt12" style="border-color:#E59A12">' + esc(V.dupMsg) + '<button class="btn line sm mt8" data-a="vnewsure">C’est un autre point de vente : le créer</button></div>' : '') + (gpsBad(g) ? '<div class="note mt12">Position à ±' + g.acc + ' m : trop imprécise, elle ne sera pas retenue. Sortez à l’air libre pendant la visite, elle sera fixée dès qu’elle est précise à 50 m.</div>' : '') +
     '<button class="btn gold mt12" data-a="vnewgo">Enregistrer le PDV et continuer la visite</button></div>';
 }
 
@@ -536,11 +537,13 @@ Object.assign(A, {
     catch (e) { if (!e.offline) return toast(e.message); V.match = pdvMatch(q).map(function (c) { c.mine = c.com === S.session.com; return c; }); toast('Hors connexion : recherche limitée à vos PDV'); }
     V.forceNew = false; var s = V.match.filter(function (c) { return c.level === 'sûr' && c.mine; })[0]; if (s) toast('Point de vente reconnu : ' + s.name); },
   vuse: function (x) { var V = UI.visit; if (!x || !pdv(x)) return toast('PDV hors de votre portefeuille'); V.pdv = x; V.step = 1; V.match = null; window.scrollTo(0, 0); }, // la photo et la position déjà prises servent à la visite
-  vnew: function () { keepIdent(); UI.visit.forceNew = true; },
+  vnew: function () { keepIdent(); UI.visit.forceNew = true; UI.visit.dupMsg = ''; },
+  vnewsure: function () { A.vnew(); return A.vnewgo(); },
   vidfake: function () { var V = UI.visit; keepIdent(); V.photo = fakePhoto((V.ident || {}).name || 'Point de vente'); V.photoHash = 'demo' + Math.random().toString(36).slice(2); V.phash = ''; if (!V.gps || V.gps.err) V.gps = { acc: ri(4, 22), demo: true }; V.match = null; },
   vnewgo: async function () { var V = UI.visit; var I = keepIdent(); if (!I.name) return toast('Nom du point de vente obligatoire'); if (!I.commune) return toast('Commune / quartier obligatoire'); if (!I.type) return toast('Choisissez le type de point de vente'); if (!V.photo) return toast('Photo de la façade obligatoire');
     var g = V.gps && !V.gps.err && V.gps.lat != null ? V.gps : {};
-    var r = await run('pdvCreate', { name: I.name, tel: I.tel, gerant: I.gerant, type: I.type, classe: I.classe, city: I.city, commune: I.commune, org: I.org, alc: !!I.alc, lat: g.lat, lng: g.lng, acc: g.acc, phash: V.phash || '', photoData: photoPayload(V.photo), confirmNew: !!V.forceNew }, { close: false });
+    var id = V.newId || (V.newId = newPdvId()), r = await run('pdvCreate', { id: id, name: I.name, tel: I.tel, gerant: I.gerant, type: I.type, classe: I.classe, city: I.city, commune: I.commune, org: I.org, alc: !!I.alc, lat: g.lat, lng: g.lng, acc: g.acc, at: g.at, phash: V.phash || '', photoData: photoPayload(V.photo), confirmNew: !!V.forceNew }, { close: false, onErr: function (m) { if (!isDupErr(m)) return false; V.dupMsg = m; return true; } });
+    if (r && !r.id && pdv(id)) r = { id: id }; // hors connexion, ou réponse perdue puis renvoyée : la visite continue sur le PDV créé
     if (r && r.id) { V.pdv = r.id; V.step = 1; V.match = null; window.scrollTo(0, 0); } },
   accdelgo: async function (x) { try { var r = await api('admin/users', { action: 'delete', id: +x }); UI.acc = r.users; if (r.state) applyServer(r); closeSheet(); toast('Compte supprimé (journalisé)'); } catch (e) { toast(e.message); } },
   /* gestionnaires et portefeuilles */

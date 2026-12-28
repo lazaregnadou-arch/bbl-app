@@ -9,7 +9,7 @@ var OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 function pdvLatLng(p) {
   if (p.lat != null && p.lng != null && !p.demoPos) return { ll: [p.lat, p.lng], approx: false };
   var c = CITY_GPS[p.city], xy = CITIES[p.city];
-  if (!c) return null;
+  if (!c) return null; if (!xy) { var j = parseInt(hashStr(String(p.id)), 36); return { ll: [c[0] + (j % 21 - 10) * 0.002, c[1] + (Math.floor(j / 21) % 21 - 10) * 0.002], approx: true }; } // réparti autour du centre
   var dx = xy && p.x != null ? +p.x - xy[0] : 0, dy = xy && p.y != null ? +p.y - xy[1] : 0;
   return { ll: [c[0] - dy * 0.004, c[1] + dx * 0.004], approx: true };
 }
@@ -30,7 +30,7 @@ function drawPoints(m, o) {
   (o.halos || []).forEach(function (h) { L.circle(h.ll, { radius: h.m, color: h.color, weight: 0, fillOpacity: 0.18, interactive: false }).addTo(G); });
   o.points.forEach(function (p) {
     if (p.acc > 50) L.circle(p.ll, { radius: Math.min(p.acc, 5000), color: '#777', weight: 1, dashArray: '3 4', fillOpacity: 0.06, interactive: false }).addTo(G);
-    var c = L.circleMarker(p.ll, { radius: p.live ? 9 : p.approx ? 6 : 7, color: p.stroke || '#fff', weight: p.live ? 3 : 1.5, fillColor: p.color, fillOpacity: 0.95, dashArray: p.approx ? '2 2' : null, className: p.live ? 'pulse' : '' });
+    var c = L.circleMarker(p.ll, { radius: p.r ? p.r : p.live ? 9 : p.approx ? 6 : 7, color: p.stroke || '#fff', weight: p.live ? 3 : p.r ? 2 : 1.5, fillColor: p.color, fillOpacity: 0.95, dashArray: p.approx ? '2 2' : null, className: p.live ? 'pulse' : '' });
     c.bindTooltip(esc(p.title), { direction: 'top', offset: [0, -6] });
     if (p.action) c.on('click', function () { var f = A[p.action]; if (!f) return; f(p.id); if (MODE === 'local') saveLocal(); render(); });
     c.addTo(G); pts.push(p.ll);

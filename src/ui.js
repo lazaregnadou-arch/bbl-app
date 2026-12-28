@@ -49,7 +49,7 @@ async function run(cmd, payload, opts) {
   if (MODE === 'local') {
     var snap = JSON.stringify(S);
     try { var r = runCommand(cmd, payload, localActor()); saveLocal(); if (r.msg && !r.quiet && !opts.silent) toast(r.msg); if (opts.close !== false) closeSheet(); return r; }
-    catch (e) { bindState(JSON.parse(snap)); if (e.biz) { toast(e.message); return null; } console.error(e); toast('Erreur technique : ' + e.message + ' — opération annulée, données inchangées.'); return null; }
+    catch (e) { bindState(JSON.parse(snap)); if (e.biz) { if (!(opts.onErr && opts.onErr(e.message))) toast(e.message); return null; } console.error(e); toast('Erreur technique : ' + e.message + ' — opération annulée, données inchangées.'); return null; }
   }
   setBusy(true);
   try {
@@ -57,7 +57,7 @@ async function run(cmd, payload, opts) {
     applyServer(res); if (res.result && res.result.msg && !res.result.quiet && !opts.silent) toast(res.result.msg); if (opts.close !== false) closeSheet(); return res.result || {};
   } catch (e) {
     if (e.offline && OFFLINE_OK[cmd]) { queueOffline(cmd, payload); if (opts.close !== false) closeSheet(); if (!opts.silent) toast('Hors connexion : opération gardée sur ce téléphone, envoi automatique au retour du réseau (heures réelles conservées).'); return { queued: true }; }
-    if (!e.auth) toast(e.message); return null;
+    if (!e.auth && !(opts.onErr && opts.onErr(e.message))) toast(e.message); return null;
   } finally { setBusy(false); render(); }
 }
 function setBusy(b) { SV.busy = b; document.body.classList.toggle('busy', b); }
@@ -97,7 +97,10 @@ async function api(path, body, method) {
    (ou la vue complète si nécessaire). Sans idx (ancienne copie), on demande la vue complète. */
 function cmdBody(cmd, payload) { return { cmd: cmd, payload: payload, since: SV.idx ? SV.v : 0, d: SV.idx ? 1 : 0, scope: SV.scope }; }
 function applyServer(res) {
-  if (!res) return;
+  if (!res) return; dropTmpPdvs(); // les positions du journal des lignes reçues doivent correspondre
+  try { applyRes(res); } finally { addTmpPdvs(); }
+}
+function applyRes(res) {
   if (res.delta) {
     if (!SV.idx || res.from !== SV.v || !S) { SV.idx = null; setTimeout(function () { pull(true); }, 0); return; } // ne devrait pas arriver : resynchronisation complète
     try { applyDelta(S, SV.idx, SV.lim, res.delta); bindState(S); SV.v = res.v; }
@@ -146,7 +149,7 @@ async function loadOutbox() {
     if (v) { var seen = {}; SV.outbox = (v.outbox || []).concat(ls).filter(function (q) { if (seen[q.id]) return false; seen[q.id] = 1; return true; }); SV.failed = (v.failed || []).concat(ko); }
     SV.idbOk = true; if (ls.length || ko.length) await saveOutbox(); else { localStorage.removeItem(k); localStorage.removeItem(k + '_ko'); }
   } catch (e) { SV.idbOk = false; }
-  if (requeueLost()) await saveOutbox();
+  if (requeueLost()) await saveOutbox(); addTmpPdvs();
 }
 /* remet en file des opérations refusées, dans l'ordre de saisie. Sans risque de doublon : opId, une opération déjà reçue n'est pas réappliquée */
 function requeue(list) {
@@ -161,7 +164,7 @@ async function saveOutbox() {
   if (SV.idbOk !== false) { try { await idbDo('readwrite', function (s) { return s.put(data, k); }); localStorage.removeItem(k); localStorage.removeItem(k + '_ko'); return; } catch (e) { SV.idbOk = false; } }
   try { localStorage.setItem(k, JSON.stringify(SV.outbox)); localStorage.setItem(k + '_ko', JSON.stringify(SV.failed)); } catch (e) { toast('Mémoire du téléphone pleine : synchronisez dès que possible.'); }
 }
-function queueOffline(cmd, payload) { payload.offline = true; payload.ts = payload.ts || Date.now(); payload.opId = payload.opId || 'OP-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); SV.outbox.push({ id: ref('Q'), cmd: cmd, payload: payload, ts: Date.now() }); saveOutbox(); renderTop(); }
+function queueOffline(cmd, payload) { payload.offline = true; payload.ts = payload.ts || Date.now(); payload.opId = payload.opId || 'OP-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); SV.outbox.push({ id: ref('Q'), cmd: cmd, payload: payload, ts: Date.now() }); addTmpPdvs(); saveOutbox(); renderTop(); }
 var MAX_TRIES = 5; // erreur technique du serveur (500) : nouvelles tentatives avant de classer l'opération en « refusée »
 async function flushOutbox() {
   if (!SV.outbox.length || SV.flushing) return; SV.flushing = true;
@@ -172,12 +175,12 @@ async function flushOutbox() {
         SV.failed.push({ q: q, err: e.message, ts: Date.now() }); dequeue(q); toast('Opération hors connexion refusée par le serveur : ' + e.message); } }
   } finally { SV.flushing = false; renderTop(); render(); }
 }
-function dequeue(q) { SV.outbox = SV.outbox.filter(function (x) { return x !== q; }); saveOutbox(); } // par identité : la file peut changer pendant l'envoi
+function dequeue(q) { SV.outbox = SV.outbox.filter(function (x) { return x !== q; }); addTmpPdvs(); saveOutbox(); } // par identité : la file peut changer pendant l'envoi
 window.addEventListener('online', function () { pull(true); });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) pull(); });
 
 /* ---------- UI ---------- */
-var UI = { pv: 'home', bi: 'wow', biMode: 'roll', mgr: 'dash', com: 'home', org: 'home', cdi: 'home', sheet: null, visit: null, sell: null, mapLayer: 'statut', mapCity: null, period: 30, par: 'gen' };
+var UI = { pv: 'home', bi: 'wow', biMode: 'roll', mgr: 'dash', com: 'home', org: 'home', cdi: 'home', sheet: null, visit: null, sell: null, mapLayer: 'statut', mf: {}, period: 30, par: 'gen' };
 var roleLabel = function () { return actorName(MODE === 'server' ? { role: ME.role, ref: ME.ref, name: ME.name } : localActor()); };
 var toastT;
 function toast(m) { var el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
@@ -263,9 +266,10 @@ function ciMap(opts) {
   var points = list.map(function (p) { var pos = pdvLatLng(p); if (!pos) return null; var c = col(p);
     return { id: p.id, ll: pos.ll, approx: pos.approx, acc: pos.approx ? null : p.gpsAcc, color: layer === 'terrain' ? '#c9c6be' : c, stroke: c === '#ffffff' ? '#1D1D22' : '#fff', title: p.name + ' — ' + pdvStatus(p), action: 'pdv' }; }).filter(Boolean);
   var marks = S.orgs.filter(function (o) { return o.type !== 'BBL' && CITY_GPS[o.city]; }).map(function (o) { var g = CITY_GPS[o.city], d = o.type === 'Partenaire' ? 0.03 : -0.03;
-    return { ll: [g[0] + 0.03, g[1] + d], label: o.type[0], color: o.type === 'Partenaire' ? '#E59A12' : '#1D1D22', title: o.type + ' · ' + shortName(o.id) }; });
+    return { id: o.id, ll: [g[0] + 0.03, g[1] + d], label: o.type[0], color: o.type === 'Partenaire' ? '#E59A12' : '#1D1D22', title: o.type + ' · ' + shortName(o.id) }; });
   var halos = layer === 'ruptures' ? Object.keys(CITY_GPS).map(function (n) { var k = S.alerts.filter(function (a) { if (a.status === 'résolue') return false; var o = a.target.indexOf('org:') === 0 ? org(a.target.slice(4)) : null; var p = pdv(a.target); return (o && o.city === n) || (p && p.city === n); }).length;
     return k ? { ll: CITY_GPS[n], m: 4000 + k * 2500, color: '#B83227' } : null; }).filter(Boolean) : [];
+  if (opts.mf) marks = S.orgs.filter(function (o) { var F = opts.mf; return o.type !== 'BBL' && CITY_GPS[o.city] && (!F.reg || regionOf(o.city) === F.reg) && (!F.city || o.city === F.city) && (!F.pf || o.pf === F.pf) && (!F.com || o.com === F.com) && (!(F.part || F.dist) || o.id === F.part || o.id === F.dist); }).map(function (o) { return marks.find(function (m) { return m.id === o.id; }); }).filter(Boolean);
   if (opts.visits) { points = points.concat(opts.visits.slice().reverse().map(visPoint)); marks = []; } // vue « Terrain » : les équipes, sans repères de structures
   return osmMap({ key: 'ci', points: points, marks: marks, halos: halos, focus: opts.visits ? opts.visits.map(function (v) { return [v.gps.lat, v.gps.lng]; }) : null, filtre: layer === 'terrain' ? 'terrain|' + (opts.filtre || '') : opts.filtre || '', label: 'Carte des points de vente' });
 }
@@ -557,20 +561,8 @@ function actorSheet(id) {
       '<label class="row small mt8" style="gap:8px"><input type="checkbox" id="ra_p" checked> Transférer aussi ses PDV au nouveau commercial</label><button class="btn line mt8" data-a="reassign" data-x="' + id + '">Changer le commercial responsable</button>' +
       '<button class="btn line mt8" data-a="obgo" data-x="' + id + '">Fixer ses objectifs mensuels</button><button class="btn line mt8" data-a="prix" data-x="' + id + '">Prix de cession et prix conventionnels</button>' : '');
 }
-function mMap() {
-  var L = UI.mapLayer, c = UI.mapCity; var list = c ? S.pdvs.filter(function (p) { return p.city === c; }) : S.pdvs; var st = {}; list.forEach(function (p) { var s = pdvStatus(p); st[s] = (st[s] || 0) + 1; });
-  var q = (UI.q || '').toLowerCase(); var gpsN = list.filter(function (p) { return p.lat != null && !p.demoPos; }).length, vagN = list.filter(function (p) { return p.lat != null && !p.demoPos && p.gpsAcc > 50; }).length;
-  var TV = L === 'terrain' ? todayVisits(function (v) { return !c || (pdv(v.pdv) || {}).city === c; }) : null;
-  return '<div class="seg mb8">' + [['statut', 'Statut PDV'], ['nouveaux', 'Conquête'], ['ruptures', 'Ruptures'], ['terrain', 'Terrain']].map(function (x) { return '<button class="' + (L === x[0] ? 'on' : '') + '" data-a="layer" data-x="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-    ciMap({ layer: L, pdvs: list, filtre: c || '', visits: TV }) + (TV ? '<div class="row wrap mt8 xs muted" style="gap:10px"><span style="color:#1E8E4E">● en visite maintenant</span><span style="color:#2F6FB5">● visite finie aujourd’hui</span><span style="color:#9a9a9a">● PDV</span><span>· carte à jour toutes les ' + CONFIG.mapSyncSeconds + ' secondes</span></div>' + teamList(TV) : '<div class="row wrap mt8 xs muted" style="gap:10px"><span>● actif</span><span style="color:#E59A12">● nouveau / réactivé</span><span style="color:#9a9a9a">● inactif</span><span>○ créé</span><span>■ D / <span style="color:#E59A12">■</span> P</span><span>· touchez un point pour la fiche</span></div>') +
-    '<div class="row wrap mt12" style="gap:6px"><button class="chip ' + (!c ? 'g' : 'n') + '" data-a="mapcity" data-x="">National</button>' + Object.keys(CITIES).map(function (n) { return '<button class="chip ' + (c === n ? 'g' : 'n') + '" data-a="mapcity" data-x="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
-    '<div class="card mt12"><b>' + (c || 'Côte d’Ivoire') + '</b> <span class="xs muted">· ' + list.length + ' PDV · ' + gpsN + ' géolocalisé(s)' + (vagN ? ', dont ' + vagN + ' à préciser (plus de 50 m)' : '') + '</span><div class="grid3 mt8">' + ['Actif', 'Nouveau actif', 'Réactivé', 'Inactif', 'Créé'].map(function (s) { return '<div class="kpi" style="box-shadow:none;background:var(--soft-g)"><div class="l">' + s + '</div><div class="v" style="font-size:17px">' + (st[s] || 0) + '</div></div>'; }).join('') + '</div></div>' +
-    '<label class="f" for="q">Rechercher un PDV</label><input class="inp" id="q" placeholder="Nom, code, commune ou téléphone" data-ch="search" value="' + esc(UI.q || '') + '">' +
-    (q ? '<div class="card list mt8">' + (S.pdvs.filter(function (p) { return (p.name + p.code + p.phone + p.commune).toLowerCase().indexOf(q) >= 0; }).slice(0, 12).map(function (p) { return '<div class="it" data-a="pdv" data-x="' + p.id + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + p.code + ' · ' + esc(p.commune) + ' · ' + esc(shortName(p.org)) + '</div></div><span class="chip ' + (isActive(p) ? '' : 'n') + '">' + pdvStatus(p) + '</span></div>'; }).join('') || '<div class="small muted">Aucun résultat</div>') + '</div>' : '') +
-    '<button class="btn line mt12" data-a="csvpdv">Exporter les PDV (CSV)</button>';
-}
 /* correction du type d'un PDV déjà enregistré : son commercial BBL et le DCM */
-function typeBtn(p) { return ROLE() === 'manager' || (ROLE() === 'commercial' && p.com === S.session.com) ? '<button class="btn line sm mt8" data-a="pdvtype" data-x="' + p.id + '">Corriger le type</button>' : ''; }
+function typeBtn(p) { return ROLE() === 'manager' || (ROLE() === 'commercial' && p.com === S.session.com) ? '<button class="btn line sm mt8" data-a="pdvtype" data-x="' + p.id + '">Corriger le type</button> <button class="btn line sm mt8" data-a="pdvplace" data-x="' + p.id + '">Corriger le lieu</button>' : ''; }
 function typeSheet(id) { var p = pdv(id); if (!p) return '<h3>PDV introuvable</h3>';
   return '<h3>Corriger le type</h3><p class="small muted">' + esc(p.name) + ' · type actuel : <b>' + esc(p.type) + '</b></p><label class="f" for="pt_t">Nouveau type</label><select id="pt_t" class="inp"><option value="">— choisir —</option>' + PDV_TYPES.filter(function (t) { return t !== p.type; }).map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select><button class="btn gold mt12" data-a="pdvtypego" data-x="' + p.id + '">Enregistrer</button>'; }
 var pdvCanEdit = function (p) { return ROLE() === 'manager' || (ROLE() === 'commercial' && p.com === S.session.com); };
@@ -722,14 +714,14 @@ function cHome(me) { return pilotage({ top: visitBtn() + homeTop('com:' + me.id,
 function cPdvs(me) { return demandPanel() + cPdvList(me) + debtPanel(); }
 function cPdvList(me) {
   var L = myPdvs(me).slice().sort(function (a, b) { return b.created - a.created; });
-  return '<button class="btn gold mb8" data-a="startvisit">' + ic('cam', 18) + ' Démarrer une visite</button><p class="xs muted mb8">Un nouveau point de vente s’enregistre pendant la visite : photo, position, nom et téléphone. L’application reconnaît seule un PDV déjà enregistré (pas de doublon).</p>' +
+  return '<button class="btn gold mb8" data-a="startvisit">' + ic('cam', 18) + ' Démarrer une visite</button>' + comGpsBox(L) + '<p class="xs muted mb8">Un nouveau point de vente s’enregistre pendant la visite : photo, position, nom et téléphone. L’application reconnaît seule un PDV déjà enregistré (pas de doublon).</p>' +
     '<div class="card list">' + (L.map(function (p) { return '<div class="it" data-a="pdv" data-x="' + p.id + '" style="cursor:pointer"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + p.code + ' · ' + esc(p.commune) + ' · ' + esc(shortName(p.org)) + (p.lat == null ? ' · sans GPS' : '') + '</div></div><span class="chip ' + (isActive(p) ? '' : pdvStatus(p) === 'Inactif' ? 'n' : 'y') + '">' + pdvStatus(p) + '</span></div>'; }).join('') || '<div class="small muted">Aucun PDV</div>') + '</div>';
 }
 function newPdvSheet() {
   var f = UI.np || {};
-  if (f.dups) return '<h3>Doublon possible</h3><p class="small muted">Des PDV proches portent un nom similaire. Vérifiez avant de créer :</p>' +
-    '<div class="list mt8">' + f.dups.map(function (p) { return '<div class="it"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + p.code + ' · ' + (p.d != null ? 'à ' + Math.round(p.d) + ' m · ' : '') + esc(p.commune) + '</div></div><button class="chip" data-a="npuse" data-x="' + p.id + '">C’est lui</button></div>'; }).join('') + '</div>' +
-    '<button class="btn line mt12" data-a="npforce">Non, créer un nouveau PDV</button>';
+  if (f.dups) return '<h3>Doublon possible</h3><p class="small muted">' + (f.dupMsg ? esc(f.dupMsg) : 'Ce point de vente ressemble à un PDV déjà enregistré. Vérifiez avant de créer :') + '</p>' +
+    '<div class="list mt8">' + f.dups.map(function (p) { return '<div class="it"><div style="flex:1"><div class="t">' + esc(p.name) + '</div><div class="xs muted">' + esc(p.code + ' · ' + p.commune + ' · ' + p.why) + '</div></div><button class="chip" data-a="npuse" data-x="' + p.id + '">C’est lui</button></div>'; }).join('') + '</div>' +
+    '<button class="btn line mt12" data-a="npforce">Non, c’est un autre point de vente : le créer</button><p class="xs muted mt8">Le DCM est prévenu et vérifie les ressemblances.</p>';
   var so = f.sellOrg ? org(f.sellOrg) : null; // création depuis le formulaire de vente d'une structure
   var city = f.city || (so ? so.city : (user(S.session.com) || {}).city) || 'Abidjan'; 
   return '<h3>Nouveau point de vente</h3>' + (so ? '<p class="xs muted">Rattaché à ' + esc(so.name) + '. Votre commercial BBL est prévenu et le vérifiera à sa prochaine visite. La vente continue ensuite sur ce PDV.</p>' : '') + '<label class="f" for="np_name">Nom commercial</label><input id="np_name" class="inp" value="' + esc(f.name || '') + '" placeholder="Ex. Maquis Le Baobab">' +
@@ -738,7 +730,7 @@ function newPdvSheet() {
     '<label class="f" for="np_ger">Nom du gérant</label><input id="np_ger" class="inp" maxlength="80" value="' + esc(f.gerant || '') + '"><label class="f" for="np_tel">Téléphone du gérant</label><input id="np_tel" class="inp" inputmode="tel" placeholder="07 00 00 00 00" value="' + esc(f.tel || '') + '">' +
     (so ? '' : '<label class="f" for="np_org">Rattachement</label><select id="np_org" class="inp">' + S.orgs.filter(function (o) { return o.com === S.session.com; }).map(function (o) { return '<option value="' + o.id + '"' + (f.org === o.id ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') + '</select>') +
     '<label class="row small mt12" style="gap:8px"><input type="checkbox" id="np_alc" ' + (f.alc ? 'checked' : '') + '> Licence de vente d’alcool vérifiée</label>' +
-    '<div class="card flat mt12"><div class="row between"><span class="small">Position GPS</span><b class="small" data-gpst>' + (f.gps === undefined ? 'non capturée' : gpsTxt(f.gps)) + '</b></div><button class="btn line sm mt8" style="width:100%" data-a="npgps">📍 Capturer ma position (devant le PDV)</button></div>' +
+    '<div class="card flat mt12"><div class="row between"><span class="small">Position GPS</span><b class="small" data-gpst>' + (f.gps === undefined ? 'non capturée' : gpsTxt(f.gps)) + '</b></div><button class="btn line sm mt8" style="width:100%" data-a="npgps">' + (f.gps && !f.gps.live ? 'Recapturer' : 'Relever ma position (devant le PDV)') + '</button><p class="xs muted mt8">' + (gpsBad(f.gps) ? '<b>Trop imprécise : elle ne sera pas retenue.</b> Sortez à l’air libre, puis recapturez. ' : '') + 'Position gardée à 50 m près ou mieux.' + (f.gps ? ' <button class="xs" style="text-decoration:underline" data-a="npnogps">Je ne suis pas devant le PDV</button>' : '') + '</p></div>' +
     '<button class="btn gold mt16" data-a="npgo">Enregistrer le PDV</button>';
 }
 function keepNp() { var f = UI.np = UI.np || {}; [['name', 'np_name'], ['type', 'np_type'], ['classe', 'np_cls'], ['city', 'np_city'], ['commune', 'np_com'], ['tel', 'np_tel'], ['gerant', 'np_ger'], ['org', 'np_org']].forEach(function (x) { var e = document.getElementById(x[1]); if (e) f[x[0]] = e.value; }); var a = document.getElementById('np_alc'); if (a) f.alc = a.checked; return f; }
@@ -1025,7 +1017,7 @@ var A = {
   notifs: function (x) { var L = S.notifs.filter(function (n) { return n.to === x; });
     sheet('<h3>Notifications</h3><div class="list">' + (L.slice(0, 60).map(function (n) { return '<div class="it"><div style="flex:1"><div class="t">' + (n.read ? '' : '● ') + esc(n.title) + '</div><div class="small muted">' + esc(n.body) + '</div><div class="xs muted">' + dt(n.ts) + '</div></div></div>'; }).join('') || '<div class="empty">Aucune notification</div>') + '</div>');
     if (L.some(function (n) { return !n.read; })) return run('notifRead', { to: x }, { close: false }); },
-  layer: function (x) { UI.mapLayer = x; }, mapcity: function (x) { UI.mapCity = x || null; },
+  layer: function (x) { UI.mapLayer = x; },
   pdv: function (x) { sheet(pdvSheet(x)); }, pdvcontact: function (x) { sheet(contactSheet(x)); }, pdvcontactgo: function (x) { return run('pdvContact', { id: x, gerant: val('pc_g'), tel: val('pc_t') }); }, pdvtype: function (x) { sheet(typeSheet(x)); }, pdvtypego: function (x) { var t = val('pt_t'); if (!t) return toast('Choisissez le type de point de vente'); return run('pdvType', { id: x, type: t }); },
   stockdetail: function (x) { sheet(function () { return stockSheet(x); }); },
   qdgo: function (x) { var p = x.split('|'); return run('quarDispose', { loc: p[0], sku: val('qd_s'), packs: val('qd_q'), mode: p[1] }, { close: false }); },
@@ -1129,22 +1121,17 @@ var A = {
       vis: { has: vv.has, state: vv.has === 'oui' ? vv.state : null, deployed: vv.deployed, items: vv.deployed === 'oui' ? items : [], needs: vv.needs },
       depPhoto: vv.deployed === 'oui' && !!V.depPhoto, depPhotoHash: V.depHash, depPhotoData: vv.deployed === 'oui' ? photoPayload(V.depPhoto) : undefined });
     if (r) UI.visit = null; },
-  newpdv: function () { UI.np = null; sheet(newPdvSheet); },
-  npgps: async function () { var f = keepNp(); f.gps = null; sheet(newPdvSheet); var g = await getGPS(function (b) { f.gps = Object.assign({ live: true }, b); gpsShow(f); }); if (UI.np !== f) return; f.gps = g; gpsShow(f); if (g.err) toast(g.err); },
+  newpdv: function () { UI.np = null; sheet(newPdvSheet); if (npAuto()) A.npgps(); },
+  npgps: async function () { var f = keepNp(); f.gps = null; sheet(newPdvSheet); var g = await getGPS(function (b) { f.gps = Object.assign({ live: true }, b); gpsShow(f); }); if (UI.np !== f) return; keepNp(); f.gps = g; if (UI.sheet === newPdvSheet && !f.dups) renderSheet(); if (g.err) toast(g.err); }, npnogps: function () { var f = keepNp(); UI.np = Object.assign({}, f, { gps: undefined }); sheet(newPdvSheet); },
   npgo: function (force) { var f = force === true ? UI.np : keepNp(); if (!f.name) return toast('Nom obligatoire'); if (!f.commune) return toast('Commune / quartier obligatoire'); if (!f.type) return toast('Choisissez le type de point de vente');
-    if (force !== true) { var STOP = ['boutique', 'maquis', 'kiosque', 'supérette', 'station', 'grossiste', 'chez', 'bar', 'cave', 'gare', 'routière', 'buvette', 'restaurant', 'hôtel', 'boulangerie', 'supermarché'];
-      var words = f.name.toLowerCase().split(/\s+/).filter(function (w) { return w.length > 3 && STOP.indexOf(w) < 0; }); var g = f.gps && !f.gps.err ? f.gps : null;
-      var d = S.pdvs.map(function (p) { var dist = g && p.lat != null ? haversine(g.lat, g.lng, p.lat, p.lng) : null; return { p: p, d: dist }; })
-        .filter(function (x) { var near = x.d != null ? x.d < 150 : (x.p.commune || '').toLowerCase() === f.commune.toLowerCase(); return near && words.some(function (w) { return x.p.name.toLowerCase().indexOf(w) >= 0; }); });
-      if (d.length) { f.dups = d.slice(0, 3).map(function (x) { return { id: x.p.id, name: x.p.name, code: x.p.code, commune: x.p.commune, d: x.d }; }); UI.np = f; sheet(newPdvSheet); return; } }
-    var g2 = f.gps && !f.gps.err ? f.gps : {}; var payload = { name: f.name, type: f.type, classe: f.classe, city: f.city, commune: f.commune, tel: f.tel, gerant: f.gerant, org: f.org, alc: !!f.alc, lat: g2.lat, lng: g2.lng, acc: g2.acc };
-    if (f.sellOrg) { payload.org = f.sellOrg; payload.confirmNew = force === true; }
-    return run('pdvCreate', payload).then(function (r) { if (!r) return; if (f.sellOrg && r.id) { UI.sell = { pdv: r.id, lines: {}, price: {} }; UI.sellq = ''; } UI.np = null; }); },
-  npforce: function () { UI.np.dups = null; return A.npgo(true); },
+    if (force !== true) { var g = f.gps && !f.gps.err && f.gps.acc <= 100 ? f.gps : {}, c = cityName(f.city), M = pdvMatch({ name: f.name, tel: f.tel, gerant: f.gerant, lat: g.lat, lng: g.lng, zone: c + '|' + f.commune }).filter(function (x) { return x.level !== 'proche'; });
+      if (M.length) { f.dups = M.slice(0, 3).map(function (x) { return { id: x.id, name: x.name, code: x.code, commune: x.commune, why: x.reasons.join(', ') }; }); f.dupMsg = ''; UI.np = f; sheet(newPdvSheet); return; } }
+    return npSave(f, force === true); },
+  npforce: function () { var f = UI.np; f.dups = null; return A.npgo(true); },
   npuse: function (x) { var f = UI.np || {}; UI.np = null; closeSheet();
     if (f.sellOrg && pdv(x) && pdv(x).org === f.sellOrg) { UI.sell = { pdv: x, lines: {}, price: {} }; UI.sellq = ''; toast('PDV existant choisi pour la vente : pas de doublon créé'); }
     else toast('PDV existant conservé : pas de doublon créé'); },
-  sellnewpdv: function () { var q = document.getElementById('sellq'); UI.np = { name: (UI.sellq || (q ? q.value : '')).trim(), sellOrg: UI.sellOrg }; sheet(newPdvSheet); },
+  sellnewpdv: function () { var q = document.getElementById('sellq'); UI.np = { name: (UI.sellq || (q ? q.value : '')).trim(), sellOrg: UI.sellOrg }; sheet(newPdvSheet); if (npAuto()) A.npgps(); },
   sellpdvpick: function (x) { UI.sell = { pdv: x, lines: {}, price: {} }; UI.sellq = ''; },
   sellpdvclear: function () { UI.sell = { pdv: null, lines: {}, price: {} }; UI.sellq = ''; setTimeout(function () { var q = document.getElementById('sellq'); if (q) q.focus(); }, 0); },
   sqty: stepQty,
@@ -1188,6 +1175,7 @@ document.addEventListener('change', function (e) {
   var el = e.target, k = el.dataset && el.dataset.ch; if (!k) return;
   if (k === 'vpay' && UI.visit) UI.visit.pay = el.value; if (k === 'spay' && UI.sell) UI.sell.pay = el.value;
   if (k === 'vdepphoto' && el.files[0]) { readPhoto(takeFile(el), 'Support installé · ' + pdv(UI.visit.pdv).name, function (d, h) { UI.visit.depPhoto = d; UI.visit.depHash = h; render(); }); return; }
+  if (k === 'mf') mfSet(el.dataset.x, el.value);
   if (k === 'vmf') { UI.vmf = UI.vmf || {}; UI.vmf[el.dataset.x] = el.value; }
   if (k === 'gf') { UI.gf = UI.gf || {}; UI.gf[el.dataset.x] = el.value; }
   if (k === 'accedrole') { UI.accEdit.role = el.value; renderSheet(); return; }
@@ -1224,7 +1212,7 @@ document.addEventListener('input', function (e) { var k = e.target.dataset && e.
   if (offlineBoot) { // ouverture sans réseau : dernière copie des données de CET utilisateur, opérations terrain mises en file d'attente
     document.body.classList.add('srv'); ME = offlineBoot; SV.online = false; await loadOutbox(); var c = JSON.parse(localStorage.getItem('bbl_cache_' + ME.login));
     bindState(c.state); SV.v = c.v; SV.idx = c.idx || null; SV.scope = c.scope || ''; SV.lim = c.lim || {}; S.role = ME.role; S.session = { com: ME.role === 'commercial' ? ME.ref : null, org: ME.role === 'distributeur' ? ME.ref : null, partner: ME.role === 'partenaire' ? ME.ref : null, pdv: ME.role === 'pdv' ? ME.ref : null, cdi: ME.role === 'cdi' ? ME.ref : null };
-    render(); toast('Hors connexion : données du ' + dt(c.ts) + '. Les visites seront envoyées au retour du réseau.');
+    addTmpPdvs(); render(); toast('Hors connexion : données du ' + dt(c.ts) + '. Les visites seront envoyées au retour du réseau.');
     var retry = setInterval(async function () { try { var me = await api('me'); if (me && me.user) { clearInterval(retry); ME = me.user; await afterLogin(); } else if (me) { clearInterval(retry); ME = null; renderLogin(); } } catch (e) { } }, CONFIG.retrySeconds * 1000);
     return;
   }
