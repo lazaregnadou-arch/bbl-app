@@ -8,7 +8,7 @@ function load(role, ref, st) { // st : état commun à plusieurs profils
   vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(SRC, '../shared/engine.js'), 'utf8'), ctx); // comme dans le navigateur (mode strict compris) : tout le moteur est visible
   ctx.st = st; vm.runInContext('bindState(st || seed())', ctx); if (role !== 'manager') { ctx.who = { role, ref }; vm.runInContext('bindState(viewFor(S, who))', ctx); }
   if (!ctx.esc) ctx.esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  for (const f of ['xlsx.js', 'objectifs.js', 'reseau.js', 'gps.js', 'pilotage.js', 'territoire.js', 'couverture.js', 'suivi.js', 'insights.js']) vm.runInContext("'use strict';" + rd(f), ctx, { filename: f }); return ctx;
+  for (const f of ['xlsx.js', 'objectifs.js', 'reseau.js', 'equipe.js', 'gps.js', 'pilotage.js', 'territoire.js', 'couverture.js', 'suivi.js', 'insights.js']) vm.runInContext("'use strict';" + rd(f), ctx, { filename: f }); return ctx;
 }
 const PROFILS = [['manager', 'mgr1', 'vue,ins,com,ter,cov,sui,dis,sto,fin'], ['commercial', 'com1', 'vue,ins,com,ter,cov,sui,dis,sto'], ['distributeur', 'd1', 'vue,ins,com,ter,cov,sui,dis,sto,fin'], ['partenaire', 'p1', 'vue,ins,com,ter,cov,sui,dis,sto,fin'], ['cdi', 'ci1', 'vue,ins,com,ter,cov,sui,sto'], ['daf', 'daf1', 'vue,ins,com,sui,dis,sto,fin'], ['gsenior', 'gs1', 'sto,mvt,det,vue,ins,com,sui,dis,fin'], ['gest', 'g1', 'sto,mvt,det,sui,ins']];
 for (const [role, ref, tabs] of PROFILS) test('tableau de bord ' + role + ' : rubriques, tableaux complets, aucune valeur invalide', () => {

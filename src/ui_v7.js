@@ -336,7 +336,7 @@ function gStockList(c) { var orgs = gestOrgs(c);
       myRequests(me); }
   return mine + gestFilters(c) + (rupt ? '<div class="note mb8" style="background:#FBE9E7;border-color:#B83227">' + rupt + ' stock(s) avec au moins un produit en rupture (en rouge). En orange : sous le seuil de ' + low + ' packs.</div>' : '') +
     '<div class="sec-t">Distributeurs et partenaires</div><div class="card" style="overflow-x:auto"><table class="tbl" style="white-space:nowrap">' + head('Structure') +
-    (orgs.map(function (o) { return row(shortName(o.id), 'org:' + o.id, o.type + ' · commercial BBL : ' + uname(o.com)); }).join('') || '<tr><td colspan="' + (PRODUCTS.length + 2) + '" class="muted">Aucune structure</td></tr>') + '</table></div>' +
+    (orgs.map(function (o) { return row(shortName(o.id), 'org:' + o.id, o.type + ' · commercial BBL : ' + uname(o.com)) + orgLocs(o.id).slice(1).map(function (l) { return row('↳ ' + uname(l.slice(4)), l, 'commercial de ' + shortName(o.id)); }).join(''); }).join('') || '<tr><td colspan="' + (PRODUCTS.length + 2) + '" class="muted">Aucune structure</td></tr>') + '</table></div>' +
     '<div class="sec-t">Commerciaux BBL suivis</div><div class="card" style="overflow-x:auto"><table class="tbl" style="white-space:nowrap">' + head('Commercial BBL') +
     (coms.map(function (id) { return row(uname(id), 'com:' + id, orgs.filter(function (o) { return o.com === id; }).map(function (o) { return shortName(o.id); }).join(', ') || 'rattachement direct'); }).join('') || '<tr><td colspan="' + (PRODUCTS.length + 2) + '" class="muted">Aucun commercial rattaché</td></tr>') + '</table>' +
     '<p class="xs muted mt8">Disponible en packs (stock − réservé − demandes en attente). Consultation uniquement.</p></div>';
@@ -493,7 +493,7 @@ function visitIdent(V) {
 function cNet(me) {
   var orgs = S.orgs.filter(function (o) { return o.type !== 'BBL' && o.com === me.id; }); var d0 = new Date(); var from = new Date(d0.getFullYear(), d0.getMonth(), 1).getTime(); var low = S.params.lowPacks || 0;
   if (!orgs.length) return '<div class="card"><b>Aucun distributeur ni partenaire ne vous est rattaché.</b><p class="small muted mt8">Le DCM les rattache dans Paramètres › Comptes. Ils apparaîtront ici avec leur stock, leurs ventes et leurs PDV.</p></div>';
-  return '<div class="note mb8">Consultation uniquement : vous suivez l’activité de vos structures ; leur stock est fourni par leur gestionnaire.</div>' + orgs.map(function (o) {
+  return '<div class="note mb8">Vous suivez l’activité de vos structures ; leur stock est fourni par leur gestionnaire. Vous validez les créations et les suppressions de leurs comptes commerciaux.</div>' + reqPanel(null, 'Demandes de comptes à suivre') + orgs.map(function (o) {
     var loc = 'org:' + o.id; var gs = (S.users || []).filter(function (u) { return u.role === 'GEST' && o.pf && u.pf === o.pf; });
     var sales = S.sales.filter(function (s) { return s.seller === loc && s.ts >= from; }); var ca = sales.reduce(function (a, s) { return a + s.amount; }, 0); var pk = sales.reduce(function (a, s) { return a + (s.packs || 0); }, 0);
     var pdvs = S.pdvs.filter(function (p) { return p.org === o.id; }); var pset = {}; pdvs.forEach(function (p) { pset[p.id] = 1; });
@@ -504,10 +504,10 @@ function cNet(me) {
     var t = tgtOf(o.id);
     return '<div class="card"><div class="row between"><div><b>' + esc(o.name) + '</b><div class="xs muted">' + esc(o.type + ' · ' + (o.city || '') + (o.zone ? ' · ' + o.zone : '')) + '</div></div><span class="chip ' + (al.length || out.length ? 'r' : '') + '" style="white-space:nowrap;flex-shrink:0">' + (al.length || out.length ? 'à suivre' : 'ok') + '</span></div>' +
       '<div class="xs muted mt8">Gestionnaire : ' + (gs.map(function (u) { return esc(u.name); }).join(', ') || '<span style="color:#B83227">aucun</span>') + (o.pf ? ' · portefeuille ' + esc(pfName(o.pf) || o.pf) : '') + '</div>' +
-      '<div class="grid3 mt8"><div class="kpi"><div class="l">Stock</div><div class="v">' + fmtN(totalUnits(loc) / PK) + ' pk</div></div><div class="kpi"><div class="l">CA du mois</div><div class="v">' + fmtM(ca) + '</div>' + (t.ca ? '<div class="xs muted">obj. ' + fmtM(t.ca) + '</div>' : '') + '</div><div class="kpi"><div class="l">PDV servis</div><div class="v">' + served + ' / ' + pdvs.length + '</div></div></div>' +
+      '<div class="grid3 mt8"><div class="kpi"><div class="l">Stock, équipe comprise</div><div class="v">' + fmtN(orgLocs(o.id).reduce(function (n, l) { return n + totalUnits(l); }, 0) / PK) + ' pk</div></div><div class="kpi"><div class="l">CA du mois</div><div class="v">' + fmtM(ca) + '</div>' + (t.ca ? '<div class="xs muted">obj. ' + fmtM(t.ca) + '</div>' : '') + '</div><div class="kpi"><div class="l">PDV servis</div><div class="v">' + served + ' / ' + pdvs.length + '</div></div></div>' +
       '<div class="xs mt8">' + (out.length ? '<span style="color:#B83227">Rupture : ' + out.map(function (p) { return esc(p.short); }).join(', ') + '</span>' : 'Aucune rupture') + (lowP.length ? ' · <span style="color:#B26A00">stock faible : ' + lowP.map(function (p) { return esc(p.short); }).join(', ') + '</span>' : '') + ' · ' + fmtN(pk) + ' pk vendus ce mois</div>' +
       (al.length ? '<div class="xs mt8">' + al.length + ' alerte(s) : ' + al.slice(0, 3).map(function (a) { return esc(a.kind + (a.sku ? ' ' + P(a.sku).short : '')); }).join(' · ') + '</div>' : '') +
-      '<div class="xs muted mt8">Dernières visites : ' + (visits.map(function (v) { return esc(((pdv(v.pdv) || {}).name || v.pdv) + ' ' + dd(v.ts)); }).join(' · ') || 'aucune') + '</div></div>'; }).join('');
+      '<div class="xs muted mt8">Dernières visites : ' + (visits.map(function (v) { return esc(((pdv(v.pdv) || {}).name || v.pdv) + ' ' + dd(v.ts)); }).join(' · ') || 'aucune') + '</div><button class="btn line mt8" data-a="orgteam" data-x="' + o.id + '">Équipe, objectifs, performances et stocks</button></div>'; }).join('');
 }
 
 /* ====================== ACTIONS ====================== */

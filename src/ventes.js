@@ -12,9 +12,10 @@ function priceBox(f, x) {
     '<div class="xs ' + (far ? '' : 'muted') + '"' + (far ? ' style="color:#B83227"' : '') + '>' + (far ? 'Vérifiez ce prix : ' : '') + 'prix conventionnel ' + fmt(c) + '</div>';
 }
 /* produits proposés à la vente : d'abord ceux du stock du vendeur ; les autres, repliés, servent seulement à noter une demande */
-function sellRows(f, seller, act, alc, info) {
+function sellRows(f, seller, act, alc, info, stk) { // stk : stock débité, quand ce n'est pas celui du vendeur (commercial de structure)
+ 
   f.seller = seller; var inn = [], out = [], wait = 0;
-  PRODUCTS.forEach(function (x) { var av = Math.floor(avail(seller, x.sku) / x.upp), n = f.lines[x.sku] || 0, off = x.alc && !alc, has = av > 0 || n > 0; if (!has && (f.wait || {})[x.sku]) wait = 1;
+  PRODUCTS.forEach(function (x) { var av = Math.floor(avail(stk || seller, x.sku) / x.upp), n = f.lines[x.sku] || 0, off = x.alc && !alc, has = av > 0 || n > 0; if (!has && (f.wait || {})[x.sku]) wait = 1;
     (has ? inn : out).push('<div class="it" style="padding:8px 0"><div style="flex:1"><div class="t">' + x.short + '</div><div class="xs muted">' + (n ? '' : fmt(sellerConv(seller, x.sku)) + ' / pack · ') + (info ? info(x) : '') + 'dispo ' + av + ' pk' + (off ? ' · <span style="color:#B83227">PDV sans licence alcool</span>' : '') + '</div>' + priceBox(f, x) + '</div>' + qtyBox(act, x.sku, n, av, off, x.short) + '</div>'); });
   return (inn.length ? '<div class="list" data-live="1">' + inn.join('') + '</div>' : '<div class="small muted">Aucun produit disponible dans ce stock.</div>') + (out.length ? '<details class="mt8"' + (wait || f.outOpen ? ' open' : '') + '><summary class="small" data-out="1">Produits indisponibles (' + out.length + ') : noter une demande</summary><div class="list">' + out.join('') + '</div></details>' : '');
 }
