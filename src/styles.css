@@ -338,3 +338,11 @@ body.cam-open{overflow:hidden}
 .bit{font:600 13px/1 'Poppins';white-space:nowrap;flex-shrink:0}.bir{padding:8px 0}.bir .t{font-size:14px;font-weight:600;min-width:0}.bib{height:6px;border-radius:4px;background:#eef0ee;margin:6px 0 4px}.bib i{display:block;height:6px;border-radius:4px}
 .bia{padding-left:10px!important}
 .bigr .chart{display:block;max-width:640px;margin:0 auto;overflow:visible}
+
+/* coaching : messages, badges, célébration */
+.co-b{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border-radius:12px;font-size:13.5px;line-height:1.5;margin-top:10px;background:#eef0ee;border-left:3px solid #9aa39d}.co-b>div{flex:1;min-width:0;overflow-wrap:anywhere}.co-i{font-size:20px;line-height:1.2}
+.co-g{background:#DCF3E3;border-color:#17693A}.co-o{background:#FFF1DC;border-color:#E59A12}.co-r{background:var(--soft-r);border-color:var(--red)}
+.co-bg{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}.co-bd{background:#fff;border:1px solid var(--gold);border-radius:14px;padding:12px;text-align:center;font-size:13px}.co-bd span{display:block;font-size:30px}.co-bd.off{border-color:var(--line)}.co-bd.off span{filter:grayscale(1);opacity:.35}
+.co-win{text-align:center;clear:both;padding-top:6px}.co-cup{font-size:62px;animation:cocup .7s ease-out}@keyframes cocup{0%{transform:scale(.3)}60%{transform:scale(1.2)}}
+#co-cf{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:9999}#co-cf i{position:absolute;top:-14px;width:8px;height:13px;border-radius:2px;animation:cofall linear forwards}@keyframes cofall{to{transform:translateY(105vh) rotate(720deg);opacity:.6}}
+@media (prefers-reduced-motion:reduce){.co-cup{animation:none}}

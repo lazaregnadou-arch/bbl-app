@@ -1,0 +1,23 @@
+/* Ma journée : chaque profil voit sa feuille de route, chaque mission mène à l'action, textes échappés, fête une seule fois. */
+'use strict';
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+function load(role, ref, prep) {
+  const store = {}, c = { UI: {}, A: { startvisit: x => { c.visit = x; } }, console, ROLE: () => role, act7: () => ({ role, ref }), window: { scrollTo() { }, matchMedia: () => ({ matches: true }) }, document: { hidden: false }, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = String(v); } }, isStruct: () => role === 'distributeur' || role === 'partenaire', piNat: () => ['manager', 'dg', 'daf', 'gsenior'].includes(role), piU: () => c.UI.pi || (c.UI.pi = {}), toast: t => { c.msg = t; }, sheet: h => { c.html = typeof h === 'function' ? h() : h; }, closeSheet() { c.closed = 1; }, val: () => 'Deux tournées communes prévues', run: (k, p) => { c.cmd = [k, p]; }, setTimeout() { }, noteTab: g => { c.tab = g.id; return true; }, noteBody: g => '<' + g.k + ':' + g.id + '>', noteGo: n => { c.goal = n.go; },
+    NT_KEY: { manager: 'mgr', commercial: 'com', cdi: 'cdi', distributeur: 'org', partenaire: 'org', gest: 'gst', gsenior: 'gst', dg: 'nat', daf: 'nat' }, NT_TAB: { mgr: { home: 'dash' }, com: { home: 'home' }, cdi: { home: 'home' }, org: { home: 'home' }, gst: { home: 'dash' }, nat: { home: 'dash' } },
+    esc: s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), dt: () => 'date', dd: () => 'jour', n1: String, obPct: v => String(v).replace('.', ',') + ' %', obDot: () => '' };
+  vm.createContext(c); vm.runInContext(rd('shared/engine.js'), c); vm.runInContext("bindState(seed());for (var i of ['com1','d1','d2']) runCommand('goalSet',{id:i,months:[ymOf()],visites:90,nouveaux:6,qty:{[S.products[0].sku]:900}},{role:'manager',ref:'mgr1'});" + (prep || '') + "coachRun('am', new Date(now()).toISOString().slice(0,10), coachActors().map(function(z){return z.key}), now());", c); vm.runInContext("'use strict';" + rd('src/coach.js'), c); return c;
+}
+const ALL = [['manager', 'mgr1'], ['dg', 'dg1'], ['daf', 'daf1'], ['gsenior', 'gs1'], ['gest', 'g1'], ['commercial', 'com1'], ['cdi', 'ci1'], ['distributeur', 'd1'], ['partenaire', 'p1']];
+test('tous les profils : carte d’accueil et rubriques sans valeur manquante ; réglages au DCM seul', () => {
+  for (const [r, ref] of ALL) { const c = load(r, ref); assert.match(c.coTop(), /Ma journée/, r); for (const t of ['jour', 'team', 'win', 'eff', 'cfg']) { c.UI.co = t; const h = c.coPage(); assert.doesNotMatch(h, /undefined|NaN|\[object/, r + ' ' + t); assert.equal(/Horaires et fréquence/.test(h), r === 'manager' && t === 'cfg'); } }
+  for (const r of ['rcom', 'pdv']) assert.equal(load(r, 'x').coTop(), '');
+});
+test('missions : priorité, raison, résultat attendu et bouton d’action ; textes échappés', () => {
+  for (const [r, ref] of ALL) { const c = load(r, ref), S = vm.runInContext('S', c), row = c.coLast(c.coMe()); for (const m of row.ms) { m.y += ' <i>'; const h = c.coMis(row.id + '|' + m.k + '|' + m.id); assert.match(h, /Priorité[\s\S]*Pourquoi[\s\S]*&lt;i&gt;[\s\S]*Résultat attendu/); assert.doesNotMatch(h, /undefined|introuvable/); c.visit = c.tab = c.html = c.goal = null; if (m.k !== 'point') { assert.match(h, /data-a="cogo"/); c.A.cogo(row.id + '|' + m.k + '|' + m.id); assert.ok(c.visit != null || c.tab || c.html || c.goal, r + ' ' + m.k); } else assert.match(h, /conote/); } assert.ok(S.coach.length); }
+  const k = load('commercial', 'com1'), r = k.coLast('com1'), m = r.ms.find(z => z.k === 'visite'); k.A.cogo(r.id + '|visite|' + m.id); assert.equal(k.visit, m.id); k.UI.visit = { step: 2 }; k.visit = null; k.A.cogo(r.id + '|visite|' + m.id); assert.equal(k.visit, null); assert.match(k.msg, /visite en cours/);
+  const p = r.ms.find(z => z.k === 'point'); assert.ok(p); k.A.conote(r.id + '|point|' + p.id); assert.deepEqual(JSON.parse(JSON.stringify(k.cmd)), ['coachNote', { id: r.id, m: p.id, txt: 'Deux tournées communes prévues' }]);
+});
+test('félicitation : affichée une fois, jamais pendant une saisie', () => {
+  const k = load('commercial', 'com1'), S = vm.runInContext('S', k); S.coachMsg.push({ id: 'X', key: 'x', to: 'com1', k: 'atteint', g: 1, ts: Date.now(), txt: 'Bravo <b>' }); k.UI.visit = {}; k.coParty(); assert.equal(k.html, undefined); k.UI.visit = null; k.coParty(); assert.match(k.html, /Bravo &lt;b&gt;/); k.html = null; k.coParty(); assert.equal(k.html, null);
+});

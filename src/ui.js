@@ -22,7 +22,7 @@ function loadLocal() {
   if (!st) { try { var old = localStorage.getItem(OLD_KEY); if (old) { safeBackup('v6', old); st = migrate(JSON.parse(old)); } } catch (e) { st = null; } }
   else if (st.v !== ENGINE_VERSION) { safeBackup('v' + st.v, raw); st = migrate(st); }
   if (!st) st = seed();
-  bindState(st); if (!S.role) S.role = 'manager'; suiviSweep(now()); bizSweep(now());
+  bindState(st); if (!S.role) S.role = 'manager'; suiviSweep(now()); bizSweep(now()); if (S.demo) { var ck = new Date(now()).toISOString().slice(0, 10); if (!S.coach.some(function (r) { return r.day === ck; })) coachRun('am', ck, coachActors().map(function (z) { return z.key; }), now()); }
 }
 function safeBackup(tag, raw) { try { localStorage.setItem('bbl_backup_' + tag + '_' + Date.now(), raw); } catch (e) { /* place insuffisante */ } }
 function saveLocal() {
@@ -628,6 +628,7 @@ function mPar() {
     '<label class="f">Fenêtre d’activité d’un PDV (jours)</label><input class="inp" value="' + KA + '" disabled>' +
     '<button class="btn mt12" data-a="parsave">Enregistrer</button></div>' +
     '<div class="card"><b class="small">Business Insights & Alertes</b><p class="xs muted mt8">Seuils des 12 alertes automatiques (ventes, objectifs, visites, stocks, recouvrement, marge), destinataires, délais de traitement et historique.</p><button class="btn gold mt8" data-a="bicfg">Régler les alertes</button></div>' +
+    '<div class="card"><b class="small">Coaching commercial</b><p class="xs muted mt8">Horaires des feuilles de route, des bilans et des messages, fréquence, bibliothèque de messages et suivi des traitements automatiques.</p><button class="btn gold mt8" data-a="coopen" data-x="cfg">Régler le coaching</button></div>' +
     '<div class="card"><b class="small">Contrôle d’intégrité des données</b><div class="small mt8">' + (issues.length ? '<span style="color:#B83227">' + issues.length + ' incohérence(s) :</span><div class="xs">' + issues.slice(0, 10).map(esc).join('<br>') + '</div>' : '✅ Aucun stock négatif, réservations cohérentes avec les mouvements approuvés, aucun double comptage de vente, versements équilibrés.') + '</div>' +
     ((S.anomalies || []).length ? '<div class="xs muted mt8">' + S.anomalies.length + ' correction(s) automatique(s) enregistrée(s) : ' + esc(S.anomalies.slice(-3).map(function (a) { return a.what; }).join(' | ')) + '</div>' : '') + '</div>' +
     '<div class="card"><b class="small">Catégories de défectueux</b><div class="row wrap mt8" style="gap:6px">' + MOTIFS.map(function (m) { return '<span class="chip n">' + m + '</span>'; }).join('') + '</div></div>' +
@@ -999,7 +1000,7 @@ function render() {
   var r = ROLE();
   var html = r === 'manager' ? vManager() : (r === 'dg' || r === 'daf' || r === 'rcom') ? vNational() : (r === 'gsenior' || r === 'gest') ? vGest() : r === 'pdv' ? vPdv() : r === 'commercial' ? vCommercial() : r === 'cdi' ? vCdi() : vOrg();
   if (html !== render.last) { $('#view').innerHTML = html; render.last = html; }
-  renderSheet();
+  renderSheet(); setTimeout(coParty, 400);
 }
 var val = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; };
 var num = function (id) { return Math.max(0, Math.round(parseFloat(val(id).replace(/\s/g, '').replace(',', '.')) || 0)); };
