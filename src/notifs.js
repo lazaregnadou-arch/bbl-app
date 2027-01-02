@@ -11,7 +11,7 @@ var NT_TAB = {
   gst: { home: 'dash', mv: 'stock', def: 'stock', rec: 'fin', fin: 'fin', sale: 'sales', org: 'actors', net: 'actors', px: 'px', rpt: 'rpt', dem: 'stock' },
   nat: { home: 'dash', mv: 'val', rec: 'fin', fin: 'fin', sale: 'ventes', px: 'px', comm: 'comm', vis: 'vis', rpt: 'rpt' },
   pv: { home: 'home', mv: 'rec', ord: 'home', sale: 'hist' } };
-var NT_KIND = { ver: 'rec', dot: 'vis', dep: 'vis', need: 'vis', goal: 'obj', visit: 'pdv', alt: 'pdv', biz: 'pdv', dup: 'pdv' };
+var NT_KIND = { ver: 'rec', dot: 'vis', dep: 'vis', need: 'vis', goal: 'obj', visit: 'pdv', eng: 'pdv', alt: 'pdv', biz: 'pdv', dup: 'pdv' };
 var noteMine = function () { var K = notifKeysOf(act7()); return S.notifs.filter(function (n) { return K.indexOf(n.to) >= 0; }); };
 var noteById = function (id) { return S.notifs.find(function (n) { return n.id === id; }); };
 /* pastille de la cloche : nouvelles notifications et tâches encore à faire */
@@ -40,7 +40,7 @@ function bizListSheet(ids) { var L = ids.map(function (id) { return (S.suivi || 
 function noteBody(g) { var id = g.id, has = function (L) { return (L || []).some(function (z) { return z.id === id; }); }, I = noteIds(g), s;
   if (g.k === 'mv') return has(S.moves) ? moveSheet(id) : ''; if (g.k === 'rec' || g.k === 'ver') return has(S.recouv) || has(S.versements) ? recSheet(id) : ''; if (g.k === 'req') return has(S.acctReqs) ? acctSheet(id) : ''; if (g.k === 'def') return has(S.defects) ? defSheet(id) : '';
   if (g.k === 'sale') return saleById(id) ? saleSheet(id) : ''; if (g.k === 'ord') return orderSheet(id); if (g.k === 'dem') return demSheet(I); if (g.k === 'pdv' || g.k === 'visit') return pdv(id) ? pdvSheet(id) : ''; if (g.k === 'alt') return pdv(g.pdv) ? pdvSheet(g.pdv) : ''; if (g.k === 'dup') return piDupSheet(id);
-  if (g.k === 'coa') return coActor(id); if (g.k === 'coach') { var cm = coMsg(id); return cm ? '<h3>' + coIc(cm) + ' ' + esc(COACH_LIB[cm.k].l) + '</h3><p>' + esc(cm.txt) + '</p><p class="xs muted">' + dt(cm.ts) + '</p><button class="btn gold mt8" data-a="coopen" data-x="win">Voir mes réussites</button>' : ''; }
+  if (g.k === 'eng') return prList(I); if (g.k === 'coa') return coActor(id); if (g.k === 'coach') { var cm = coMsg(id); return cm ? '<h3>' + coIc(cm) + ' ' + esc(COACH_LIB[cm.k].l) + '</h3><p>' + esc(cm.txt) + '</p><p class="xs muted">' + dt(cm.ts) + '</p><button class="btn gold mt8" data-a="coopen" data-x="win">Voir mes réussites</button>' : ''; }
   if (g.k === 'dot') return dotSheet(id); if (g.k === 'dep') return depSheet(id); if (g.k === 'need') return needSheet(id); if (g.k === 'abs') return absOneSheet(id); if (g.k === 'px') return pxSheet(id); if (g.k === 'org') return !org(id) ? '' : ROLE() === 'manager' ? actorSheet(id) : ROLE() === 'commercial' ? orgTeamSheet(id) : '';
   if (g.k === 'biz') { if (I.length > 1) return bizListSheet(I); s = (S.suivi || []).find(function (z) { return z.id === I[0]; }); return s ? pdv(s.pdv) ? pdvSheet(s.pdv) : bizListSheet(I) : (S.biz || []).some(function (z) { return z.id === I[0]; }) ? biSheet(I[0]) : ''; }
   return ''; }
